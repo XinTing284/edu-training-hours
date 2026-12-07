@@ -1,0 +1,242 @@
+[
+ {
+  "id": "X001",
+  "staff": "U016",
+  "category": "必修-病安",
+  "title": "外部研習01（虛構）",
+  "date": "2026-08-20",
+  "hours": 2,
+  "cert_no": "CERT-2026-8049",
+  "status": "待審"
+ },
+ {
+  "id": "X002",
+  "staff": "U011",
+  "category": "選修-資訊",
+  "title": "外部研習02（虛構）",
+  "date": "2026-04-24",
+  "hours": 1,
+  "cert_no": "CERT-2026-7442",
+  "status": "待審"
+ },
+ {
+  "id": "X003",
+  "staff": "U032",
+  "category": "必修-病安",
+  "title": "外部研習03（虛構）",
+  "date": "2026-06-08",
+  "hours": 6,
+  "cert_no": "CERT-2026-8569",
+  "status": "待審"
+ },
+ {
+  "id": "X004",
+  "staff": "U015",
+  "category": "必修-病安",
+  "title": "外部研習04（虛構）",
+  "date": "2026-08-28",
+  "hours": 2,
+  "cert_no": "CERT-2026-4346",
+  "status": "待審"
+ },
+ {
+  "id": "X005",
+  "staff": "U039",
+  "category": "必修-病安",
+  "title": "外部研習05（虛構）",
+  "date": "2026-06-27",
+  "hours": 3,
+  "cert_no": "CERT-2026-1463",
+  "status": "待審"
+ },
+ {
+  "id": "X006",
+  "staff": "U029",
+  "category": "選修-資訊",
+  "title": "外部研習06（虛構）",
+  "date": "2026-04-05",
+  "hours": 4,
+  "cert_no": "CERT-2026-3639",
+  "status": "待審"
+ },
+ {
+  "id": "X007",
+  "staff": "U017",
+  "category": "必修-法規",
+  "title": "外部研習07（虛構）",
+  "date": "2026-06-25",
+  "hours": 2,
+  "cert_no": "CERT-2026-8569",
+  "status": "待審"
+ },
+ {
+  "id": "X008",
+  "staff": "U021",
+  "category": "必修-法規",
+  "title": "外部研習08（虛構）",
+  "date": "2026-09-27",
+  "hours": 6,
+  "cert_no": "CERT-2026-4705",
+  "status": "待審"
+ },
+ {
+  "id": "X009",
+  "staff": "U015",
+  "category": "必修-病安",
+  "title": "外部研習09（虛構）",
+  "date": "2026-05-10",
+  "hours": 2,
+  "cert_no": "CERT-2026-3773",
+  "status": "待審"
+ },
+ {
+  "id": "X010",
+  "staff": "U017",
+  "category": "必修-病安",
+  "title": "外部研習10（虛構）",
+  "date": "2026-10-17",
+  "hours": 12,
+  "cert_no": "CERT-2026-3606",
+  "status": "待審"
+ },
+ {
+  "id": "X011",
+  "staff": "U026",
+  "category": "必修-病安",
+  "title": "外部研習11（虛構）",
+  "date": "2026-04-02",
+  "hours": 2,
+  "cert_no": "CERT-2026-2853",
+  "status": "待審"
+ },
+ {
+  "id": "X012",
+  "staff": "U015",
+  "category": "必修-病安",
+  "title": "外部研習12（虛構）",
+  "date": "2026-03-19",
+  "hours": 3,
+  "cert_no": "CERT-2026-4073",
+  "status": "待審"
+ },
+ {
+  "id": "X013",
+  "staff": "U034",
+  "category": "必修-法規",
+  "title": "外部研習13（虛構）",
+  "date": "2026-11-07",
+  "hours": 3,
+  "cert_no": "CERT-2026-3920",
+  "status": "待審"
+ },
+ {
+  "id": "X014",
+  "staff": "U016",
+  "category": "選修-資訊",
+  "title": "外部研習14（虛構）",
+  "date": "2026-05-19",
+  "hours": 4,
+  "cert_no": "CERT-2026-5712",
+  "status": "待審"
+ },
+ {
+  "id": "X015",
+  "staff": "U038",
+  "category": "必修-法規",
+  "title": "外部研習15（虛構）",
+  "date": "2026-03-28",
+  "hours": 6,
+  "cert_no": "CERT-2026-6961",
+  "status": "待審"
+ },
+ {
+  "id": "X016",
+  "staff": "U003",
+  "category": "必修-法規",
+  "title": "外部研習16（虛構）",
+  "date": "2025-12-20",
+  "hours": 4,
+  "cert_no": "CERT-2026-2653",
+  "status": "待審"
+ },
+ {
+  "id": "X017",
+  "staff": "U018",
+  "category": "必修-感控",
+  "title": "外部研習17（虛構）",
+  "date": "2026-04-22",
+  "hours": 2,
+  "cert_no": "CERT-2026-2167",
+  "status": "待審"
+ },
+ {
+  "id": "X018",
+  "staff": "U029",
+  "category": "必修-感控",
+  "title": "外部研習18（虛構）",
+  "date": "2026-05-16",
+  "hours": 6,
+  "cert_no": "CERT-2026-5976",
+  "status": "待審"
+ },
+ {
+  "id": "X019",
+  "staff": "U029",
+  "category": "必修-法規",
+  "title": "外部研習19（虛構）",
+  "date": "2026-11-16",
+  "hours": 4,
+  "cert_no": "CERT-2026-2747",
+  "status": "待審"
+ },
+ {
+  "id": "X020",
+  "staff": "U039",
+  "category": "必修-病安",
+  "title": "外部研習20（虛構）",
+  "date": "2026-07-26",
+  "hours": 6,
+  "cert_no": "CERT-2026-4073",
+  "status": "待審"
+ },
+ {
+  "id": "X021",
+  "staff": "U011",
+  "category": "必修-病安",
+  "title": "外部研習21（虛構）",
+  "date": "2026-07-30",
+  "hours": 1,
+  "cert_no": "CERT-2026-8679",
+  "status": "待審"
+ },
+ {
+  "id": "X022",
+  "staff": "U041",
+  "category": "必修-病安",
+  "title": "外部研習22（虛構）",
+  "date": "2026-08-16",
+  "hours": 6,
+  "cert_no": "CERT-2026-1793",
+  "status": "待審"
+ },
+ {
+  "id": "X023",
+  "staff": "U039",
+  "category": "必修-感控",
+  "title": "外部研習23（虛構）",
+  "date": "2026-08-16",
+  "hours": 4,
+  "cert_no": "CERT-2026-5725",
+  "status": "待審"
+ },
+ {
+  "id": "X024",
+  "staff": "U027",
+  "category": "必修-感控",
+  "title": "外部研習24（虛構）",
+  "date": "2026-08-26",
+  "hours": 6,
+  "cert_no": "CERT-2026-7702",
+  "status": "待審"
+ }
+]

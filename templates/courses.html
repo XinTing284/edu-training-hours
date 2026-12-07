@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}課程報名{% endblock %}
+{% block body %}
+<h1>院內課程報名</h1>
+<form class="bar" method="get">
+  <label>類別
+    <select name="category" onchange="this.form.submit()">
+      <option value="">全部</option>
+      {% for c in cats %}<option {{ 'selected' if c == cat }}>{{ c }}</option>{% endfor %}
+    </select>
+  </label>
+  {% if not me %}<span class="bad">請先在右上角選擇身分才能報名</span>{% endif %}
+</form>
+<div class="wrap">
+<table>
+  <tr><th>代碼</th><th>課程</th><th>類別</th><th>日期</th><th>時段</th><th class="num">時數</th><th class="num">名額</th><th></th></tr>
+  {% for c in rows %}
+  {% set full = c.taken >= c.capacity %}
+  <tr>
+    <td>{{ c.id }}</td><td>{{ c.title }}</td><td>{{ c.category }}</td><td>{{ c.date }}</td>
+    <td>{{ c.start }}–{{ c.end }}</td><td class="num">{{ '%g' % c.hours }}</td>
+    <td class="num {{ 'bad' if full }}">{{ c.taken }}/{{ c.capacity }}</td>
+    <td>
+      {% if c.mine %}
+        <form class="inline" method="post" action="{{ url_for('cancel', course_id=c.id) }}">
+          <span class="ok">已報名</span> <button class="ghost">取消</button>
+        </form>
+      {% else %}
+        <form class="inline" method="post" action="{{ url_for('do_enroll', course_id=c.id) }}">
+          <button {{ 'disabled' if full or not me }}>{{ '額滿' if full else '報名' }}</button>
+        </form>
+      {% endif %}
+    </td>
+  </tr>
+  {% endfor %}
+</table>
+</div>
+{% endblock %}

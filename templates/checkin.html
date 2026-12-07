@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}簽到{% endblock %}
+{% block body %}
+<h1>課程簽到</h1>
+<form class="bar" method="get">
+  <label>課程
+    <select name="course" onchange="this.form.submit()">
+      {% for c in course_list %}
+      <option value="{{ c.id }}" {{ 'selected' if c.id == cid }}>{{ c.date }} {{ c.start }} {{ c.id }} {{ c.title }}（簽到 {{ c.arrived }}/{{ c.taken }}）</option>
+      {% endfor %}
+    </select>
+  </label>
+  <noscript><button>查看</button></noscript>
+</form>
+<div class="wrap"><table>
+  <tr><th>員工編號</th><th>姓名</th><th>單位</th><th>簽到時間</th><th></th></tr>
+  {% for r in roster %}
+  <tr>
+    <td>{{ r.id }}</td><td>{{ r.name }}</td><td>{{ r.unit }}</td>
+    <td>{{ r.checked_in_at or '—' }}</td>
+    <td><form class="inline" method="post" action="{{ url_for('toggle_checkin', course_id=cid, staff_id=r.id) }}">
+      {% if r.checked_in_at %}<input type="hidden" name="undo" value="1"><button class="ghost">取消簽到</button>
+      {% else %}<button>簽到</button>{% endif %}
+    </form></td>
+  </tr>
+  {% else %}<tr><td colspan="5" class="mute">這堂課還沒有人報名</td></tr>{% endfor %}
+</table></div>
+{% endblock %}

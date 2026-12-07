@@ -1,0 +1,357 @@
+"""院內教育訓練學分系統：同仁報名／學分缺口；承辦簽到／院外審核／達標儀表板／未達標匯出。
+
+用法：
+    python app.py init [--reset]   從 data/*.json 建立 training.db
+    python app.py run [--port N]   啟動網站（預設 http://127.0.0.1:5000）
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import io
+import json
+import os
+import sqlite3
+import sys
+from datetime import datetime
+from pathlib import Path
+
+from flask import Flask, Response, abort, flash, g, redirect, render_template, request, session, url_for
+
+ROOT = Path(__file__).parent
+DEFAULT_DB = ROOT / "training.db"
+DEFAULT_DATA = ROOT / "data"
+
+# 每類必修要求時數。資料未提供，先假設 4 小時；init 後可直接改 requirement 表。
+DEFAULT_REQUIREMENTS = {"必修-病安": 4, "必修-感控": 4, "必修-法規": 4}
+# 院外申報審核提示門檻（只提示，不擋）
+CLAIM_PERIOD_START = "2026-01-01"
+CLAIM_MAX_HOURS = 8
+
+SCHEMA = """
+CREATE TABLE staff (id TEXT PRIMARY KEY, name TEXT NOT NULL, unit TEXT NOT NULL);
+CREATE TABLE base_hours (
+  staff_id TEXT NOT NULL REFERENCES staff(id), category TEXT NOT NULL, hours REAL NOT NULL,
+  PRIMARY KEY (staff_id, category));
+CREATE TABLE course (
+  id TEXT PRIMARY KEY, title TEXT NOT NULL, category TEXT NOT NULL,
+  date TEXT NOT NULL, start TEXT NOT NULL, end TEXT NOT NULL,
+  hours REAL NOT NULL, capacity INTEGER NOT NULL CHECK (capacity > 0));
+CREATE TABLE enrollment (
+  staff_id TEXT NOT NULL REFERENCES staff(id), course_id TEXT NOT NULL REFERENCES course(id),
+  created_at TEXT NOT NULL, checked_in_at TEXT,
+  PRIMARY KEY (staff_id, course_id));
+-- claim.staff_id 不加外鍵：來源資料有不存在的員工編號，要能匯入後由承辦退件
+CREATE TABLE claim (
+  id TEXT PRIMARY KEY, staff_id TEXT NOT NULL, category TEXT NOT NULL, title TEXT NOT NULL,
+  date TEXT NOT NULL, hours REAL NOT NULL, cert_no TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('待審', '通過', '退件')), reviewed_at TEXT);
+CREATE TABLE requirement (category TEXT PRIMARY KEY, hours REAL NOT NULL);
+
+-- 每人每類已取得時數 = 既有時數 + 已簽到院內課 + 通過的院外申報
+CREATE VIEW earned AS
+SELECT staff_id, category, SUM(hours) AS hours FROM (
+  SELECT staff_id, category, hours FROM base_hours
+  UNION ALL
+  SELECT e.staff_id, c.category, c.hours FROM enrollment e JOIN course c ON c.id = e.course_id
+   WHERE e.checked_in_at IS NOT NULL
+  UNION ALL
+  SELECT staff_id, category, hours FROM claim WHERE status = '通過'
+) GROUP BY staff_id, category;
+
+-- 每人每類必修缺口
+CREATE VIEW gap AS
+SELECT s.id AS staff_id, s.name, s.unit, r.category, r.hours AS required,
+       COALESCE(e.hours, 0) AS earned, MAX(r.hours - COALESCE(e.hours, 0), 0) AS gap
+  FROM staff s CROSS JOIN requirement r
+  LEFT JOIN earned e ON e.staff_id = s.id AND e.category = r.category;
+"""
+
+
+def log(event: str, **fields) -> None:
+    """結構化 log（JSON lines → stderr），只記代碼，不記姓名。"""
+    print(json.dumps({"ts": now(), "event": event, **fields}, ensure_ascii=False), file=sys.stderr)
+
+
+def now() -> str:
+    return datetime.now().isoformat(timespec="seconds")
+
+
+def minutes(hhmm: str) -> int:
+    h, m = hhmm.split(":")
+    return int(h) * 60 + int(m)
+
+
+def connect(db_path: Path) -> sqlite3.Connection:
+    conn = sqlite3.connect(db_path, isolation_level=None, timeout=10)  # autocommit；交易自己 BEGIN
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA journal_mode = WAL")
+    return conn
+
+
+def init_db(db_path: Path, data_dir: Path, reset: bool = False) -> None:
+    if db_path.exists():
+        if not reset:
+            sys.exit(f"錯誤：{db_path} 已存在。要重建請加 --reset（會清掉所有報名與審核紀錄）。")
+        db_path.unlink()
+    load = lambda name: json.loads((data_dir / name).read_text(encoding="utf-8"))
+    staff, courses, claims = load("staff.json"), load("courses.json"), load("external_claims.json")
+
+    conn = connect(db_path)
+    conn.executescript(SCHEMA)
+    conn.execute("BEGIN")
+    conn.executemany("INSERT INTO staff VALUES (?,?,?)", [(s["id"], s["name"], s["unit"]) for s in staff])
+    conn.executemany("INSERT INTO base_hours VALUES (?,?,?)",
+                     [(s["id"], cat, h) for s in staff for cat, h in s["done_hours"].items()])
+    conn.executemany("INSERT INTO course VALUES (?,?,?,?,?,?,?,?)", [
+        (c["id"], c["title"], c["category"], c["date"], c["start"], c["end"],
+         (minutes(c["end"]) - minutes(c["start"])) / 60, c["capacity"]) for c in courses])
+    conn.executemany("INSERT INTO claim (id, staff_id, category, title, date, hours, cert_no, status) "
+                     "VALUES (?,?,?,?,?,?,?,?)", [
+        (x["id"], x["staff"], x["category"], x["title"], x["date"], x["hours"], x["cert_no"], x["status"])
+        for x in claims])
+    conn.executemany("INSERT INTO requirement VALUES (?,?)", DEFAULT_REQUIREMENTS.items())
+    conn.execute("COMMIT")
+    conn.close()
+    log("db_init", staff=len(staff), courses=len(courses), claims=len(claims))
+
+
+class EnrollError(Exception):
+    pass
+
+
+def enroll(conn: sqlite3.Connection, staff_id: str, course_id: str) -> None:
+    """報名。BEGIN IMMEDIATE 先拿寫入鎖，名額檢查與寫入之間不會被別人插隊。"""
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        c = conn.execute("SELECT * FROM course WHERE id = ?", (course_id,)).fetchone()
+        if c is None:
+            raise EnrollError("查無此課程")
+        if conn.execute("SELECT 1 FROM enrollment WHERE staff_id=? AND course_id=?",
+                        (staff_id, course_id)).fetchone():
+            raise EnrollError("已報名過這堂課")
+        taken = conn.execute("SELECT COUNT(*) FROM enrollment WHERE course_id=?", (course_id,)).fetchone()[0]
+        if taken >= c["capacity"]:
+            raise EnrollError(f"名額已滿（{taken}/{c['capacity']}）")
+        clash = conn.execute(
+            """SELECT c.id, c.title, c.start, c.end FROM enrollment e JOIN course c ON c.id = e.course_id
+                WHERE e.staff_id = ? AND c.date = ? AND c.start < ? AND ? < c.end""",
+            (staff_id, c["date"], c["end"], c["start"])).fetchone()
+        if clash:
+            raise EnrollError(f"時段衝突：已報名 {clash['id']} {clash['title']}（{clash['start']}–{clash['end']}）")
+        conn.execute("INSERT INTO enrollment (staff_id, course_id, created_at) VALUES (?,?,?)",
+                     (staff_id, course_id, now()))
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+    log("enroll", staff=staff_id, course=course_id)
+
+
+def claim_flags(conn: sqlite3.Connection) -> dict[str, list[str]]:
+    """院外申報的審核提示：查無員工、證書號重複、日期過早、時數異常。"""
+    flags: dict[str, list[str]] = {}
+    dup = {r[0] for r in conn.execute("SELECT cert_no FROM claim GROUP BY cert_no HAVING COUNT(*) > 1")}
+    rows = conn.execute("SELECT c.*, s.id AS known FROM claim c LEFT JOIN staff s ON s.id = c.staff_id")
+    for r in rows:
+        f = []
+        if r["known"] is None:
+            f.append("查無此員工")
+        if r["cert_no"] in dup:
+            f.append("證書號重複")
+        if r["date"] < CLAIM_PERIOD_START:
+            f.append(f"日期早於 {CLAIM_PERIOD_START}")
+        if r["hours"] > CLAIM_MAX_HOURS:
+            f.append(f"時數超過 {CLAIM_MAX_HOURS}")
+        flags[r["id"]] = f
+    return flags
+
+
+def unmet_rows(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    return conn.execute("SELECT * FROM gap WHERE gap > 0 ORDER BY unit, staff_id, category").fetchall()
+
+
+def create_app(db_path: Path = DEFAULT_DB) -> Flask:
+    app = Flask(__name__)
+    app.secret_key = os.environ.get("TRAINING_SECRET_KEY") or os.urandom(24)
+    app.config["DB_PATH"] = db_path
+
+    def db() -> sqlite3.Connection:
+        if "db" not in g:
+            if not Path(app.config["DB_PATH"]).exists():
+                abort(500, "資料庫不存在，請先執行 python app.py init")
+            g.db = connect(app.config["DB_PATH"])
+        return g.db
+
+    @app.teardown_appcontext
+    def close_db(_exc):
+        if (conn := g.pop("db", None)) is not None:
+            conn.close()
+
+    @app.context_processor
+    def inject_user():
+        sid = session.get("staff_id")
+        me = db().execute("SELECT * FROM staff WHERE id=?", (sid,)).fetchone() if sid else None
+        everyone = db().execute("SELECT id, name, unit FROM staff ORDER BY id").fetchall()
+        return {"me": me, "everyone": everyone}
+
+    def require_me() -> str:
+        sid = session.get("staff_id")
+        if not sid:
+            flash("請先在右上角選擇您的身分", "error")
+            abort(redirect(url_for("courses")))
+        return sid
+
+    @app.post("/whoami")
+    def whoami():
+        sid = request.form.get("staff_id") or None
+        if sid and not db().execute("SELECT 1 FROM staff WHERE id=?", (sid,)).fetchone():
+            abort(400, "查無此員工")
+        session["staff_id"] = sid
+        return redirect(request.referrer or url_for("courses"))
+
+    @app.get("/")
+    def index():
+        return redirect(url_for("courses"))
+
+    # ---------- 同仁端 ----------
+    @app.get("/courses")
+    def courses():
+        cat = request.args.get("category", "")
+        sid = session.get("staff_id")
+        rows = db().execute(
+            """SELECT c.*, COUNT(e.staff_id) AS taken,
+                      MAX(e.staff_id = :sid) AS mine
+                 FROM course c LEFT JOIN enrollment e ON e.course_id = c.id
+                WHERE (:cat = '' OR c.category = :cat)
+                GROUP BY c.id ORDER BY c.date, c.start""", {"cat": cat, "sid": sid}).fetchall()
+        cats = [r[0] for r in db().execute("SELECT DISTINCT category FROM course ORDER BY category")]
+        return render_template("courses.html", rows=rows, cats=cats, cat=cat)
+
+    @app.post("/courses/<course_id>/enroll")
+    def do_enroll(course_id):
+        sid = require_me()
+        try:
+            enroll(db(), sid, course_id)
+            flash(f"報名成功：{course_id}", "ok")
+        except EnrollError as e:
+            flash(f"報名失敗：{e}", "error")
+        return redirect(request.referrer or url_for("courses"))
+
+    @app.post("/courses/<course_id>/cancel")
+    def cancel(course_id):
+        sid = require_me()
+        n = db().execute("DELETE FROM enrollment WHERE staff_id=? AND course_id=? AND checked_in_at IS NULL",
+                         (sid, course_id)).rowcount
+        flash("已取消報名" if n else "無法取消（未報名或已簽到）", "ok" if n else "error")
+        if n:
+            log("cancel", staff=sid, course=course_id)
+        return redirect(request.referrer or url_for("me"))
+
+    @app.get("/me")
+    def me():
+        sid = require_me()
+        gaps = db().execute("SELECT * FROM gap WHERE staff_id=? ORDER BY category", (sid,)).fetchall()
+        mine = db().execute("""SELECT c.*, e.checked_in_at FROM enrollment e JOIN course c ON c.id=e.course_id
+                                WHERE e.staff_id=? ORDER BY c.date, c.start""", (sid,)).fetchall()
+        claims = db().execute("SELECT * FROM claim WHERE staff_id=? ORDER BY date", (sid,)).fetchall()
+        return render_template("me.html", gaps=gaps, mine=mine, claims=claims)
+
+    # ---------- 承辦端 ----------
+    @app.get("/admin/checkin")
+    def checkin():
+        course_list = db().execute("""SELECT c.*, COUNT(e.staff_id) AS taken,
+                                             COUNT(e.checked_in_at) AS arrived
+                                        FROM course c LEFT JOIN enrollment e ON e.course_id=c.id
+                                       GROUP BY c.id ORDER BY c.date, c.start""").fetchall()
+        cid = request.args.get("course") or (course_list[0]["id"] if course_list else None)
+        roster = db().execute("""SELECT s.id, s.name, s.unit, e.checked_in_at FROM enrollment e
+                                   JOIN staff s ON s.id=e.staff_id WHERE e.course_id=? ORDER BY s.id""",
+                              (cid,)).fetchall()
+        return render_template("checkin.html", course_list=course_list, cid=cid, roster=roster)
+
+    @app.post("/admin/checkin/<course_id>/<staff_id>")
+    def toggle_checkin(course_id, staff_id):
+        undo = request.form.get("undo") == "1"
+        n = db().execute("UPDATE enrollment SET checked_in_at=? WHERE course_id=? AND staff_id=?",
+                         (None if undo else now(), course_id, staff_id)).rowcount
+        if not n:
+            abort(404)
+        log("checkin_undo" if undo else "checkin", staff=staff_id, course=course_id)
+        return redirect(url_for("checkin", course=course_id))
+
+    @app.get("/admin/claims")
+    def claims():
+        status = request.args.get("status", "待審")
+        rows = db().execute("""SELECT c.*, s.name, s.unit FROM claim c LEFT JOIN staff s ON s.id=c.staff_id
+                                WHERE (:st = '全部' OR c.status = :st) ORDER BY c.id""", {"st": status}).fetchall()
+        return render_template("claims.html", rows=rows, status=status, flags=claim_flags(db()))
+
+    @app.post("/admin/claims/<claim_id>")
+    def review(claim_id):
+        decision = request.form.get("decision")
+        if decision not in ("通過", "退件", "待審"):
+            abort(400, "decision 必須是 通過／退件／待審")
+        if decision == "通過" and "查無此員工" in claim_flags(db()).get(claim_id, []):
+            flash(f"{claim_id} 查無此員工，不能通過，只能退件", "error")
+            return redirect(request.referrer or url_for("claims"))
+        n = db().execute("UPDATE claim SET status=?, reviewed_at=? WHERE id=?",
+                         (decision, None if decision == "待審" else now(), claim_id)).rowcount
+        if not n:
+            abort(404)
+        log("claim_review", claim=claim_id, decision=decision)
+        flash(f"{claim_id} → {decision}", "ok")
+        return redirect(request.referrer or url_for("claims"))
+
+    @app.get("/admin/dashboard")
+    def dashboard():
+        conn = db()
+        cats = [r[0] for r in conn.execute("SELECT category FROM requirement ORDER BY category")]
+        units = conn.execute(
+            """SELECT unit, COUNT(*) AS head,
+                      SUM(id NOT IN (SELECT staff_id FROM gap WHERE gap > 0)) AS met_all
+                 FROM staff GROUP BY unit ORDER BY unit""").fetchall()
+        per_cat = {(r["unit"], r["category"]): r["met"] for r in conn.execute(
+            "SELECT unit, category, SUM(gap = 0) AS met FROM gap GROUP BY unit, category")}
+        reqs = dict(conn.execute("SELECT category, hours FROM requirement").fetchall())
+        return render_template("dashboard.html", cats=cats, units=units, per_cat=per_cat, reqs=reqs)
+
+    @app.get("/admin/export/unmet.csv")
+    def export_unmet():
+        conn = db()
+        cats = [r[0] for r in conn.execute("SELECT category FROM requirement ORDER BY category")]
+        people: dict[str, dict] = {}
+        for r in unmet_rows(conn):
+            p = people.setdefault(r["staff_id"], {"員工編號": r["staff_id"], "姓名": r["name"], "單位": r["unit"]})
+            p[f"{r['category']}缺口"] = r["gap"]
+        buf = io.StringIO()
+        w = csv.DictWriter(buf, fieldnames=["員工編號", "姓名", "單位", *[f"{c}缺口" for c in cats]], restval=0)
+        w.writeheader()
+        w.writerows(people.values())
+        log("export_unmet", rows=len(people))
+        return Response("﻿" +buf.getvalue(), mimetype="text/csv",  # BOM 讓 Excel 正確顯示中文
+                        headers={"Content-Disposition": "attachment; filename=unmet.csv"})
+
+    return app
+
+
+def main(argv: list[str] | None = None) -> None:
+    p = argparse.ArgumentParser(description="院內教育訓練學分系統")
+    p.add_argument("--db", type=Path, default=DEFAULT_DB)
+    sub = p.add_subparsers(dest="cmd", required=True)
+    pi = sub.add_parser("init", help="從 data/*.json 建立資料庫")
+    pi.add_argument("--data", type=Path, default=DEFAULT_DATA)
+    pi.add_argument("--reset", action="store_true", help="刪除既有資料庫後重建")
+    pr = sub.add_parser("run", help="啟動網站")
+    pr.add_argument("--host", default="127.0.0.1")
+    pr.add_argument("--port", type=int, default=5000)
+    a = p.parse_args(argv)
+    if a.cmd == "init":
+        init_db(a.db, a.data, a.reset)
+    else:
+        create_app(a.db).run(host=a.host, port=a.port)
+
+
+if __name__ == "__main__":
+    main()

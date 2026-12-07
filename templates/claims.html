@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}院外審核{% endblock %}
+{% block body %}
+<h1>院外研習申報審核</h1>
+<form class="bar" method="get">
+  <label>狀態
+    <select name="status" onchange="this.form.submit()">
+      {% for s in ['待審', '通過', '退件', '全部'] %}<option {{ 'selected' if s == status }}>{{ s }}</option>{% endfor %}
+    </select>
+  </label>
+  <span class="mute">黃色標籤是系統提示，請人工判斷；查無此員工的申報只能退件。</span>
+</form>
+<div class="wrap"><table>
+  <tr><th>代碼</th><th>申報人</th><th>研習</th><th>類別</th><th>日期</th><th class="num">時數</th><th>證書號</th><th>提示</th><th>狀態</th><th>審核</th></tr>
+  {% for x in rows %}
+  <tr>
+    <td>{{ x.id }}</td>
+    <td>{{ x.staff_id }} {{ x.name or '' }}<br><span class="mute">{{ x.unit or '' }}</span></td>
+    <td>{{ x.title }}</td><td>{{ x.category }}</td><td>{{ x.date }}</td>
+    <td class="num">{{ '%g' % x.hours }}</td><td>{{ x.cert_no }}</td>
+    <td>{% for f in flags[x.id] %}<span class="tag">{{ f }}</span>{% endfor %}</td>
+    <td class="{{ 'ok' if x.status == '通過' else 'bad' if x.status == '退件' }}">{{ x.status }}</td>
+    <td style="white-space:nowrap">
+      <form class="inline" method="post" action="{{ url_for('review', claim_id=x.id) }}">
+        {% if x.status == '待審' %}
+          <button name="decision" value="通過" {{ 'disabled' if '查無此員工' in flags[x.id] }}>通過</button>
+          <button name="decision" value="退件" class="ghost">退件</button>
+        {% else %}
+          <button name="decision" value="待審" class="ghost">改回待審</button>
+        {% endif %}
+      </form>
+    </td>
+  </tr>
+  {% else %}<tr><td colspan="10" class="mute">沒有符合的申報</td></tr>{% endfor %}
+</table></div>
+{% endblock %}

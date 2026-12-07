@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}我的學分{% endblock %}
+{% block body %}
+<h1>{{ me.name }}（{{ me.id }}，{{ me.unit }}）的必修學分</h1>
+<div class="cards">
+  {% for g in gaps %}
+  <div class="card">
+    <div class="mute">{{ g.category }}</div>
+    <div class="big {{ 'ok' if g.gap == 0 else 'bad' }}">{{ '已達標' if g.gap == 0 else '缺 %g 小時' % g.gap }}</div>
+    <div class="meter"><span style="width: {{ [100, (g.earned / g.required * 100) if g.required else 100] | min }}%"></span></div>
+    <div class="mute">已取得 {{ '%g' % g.earned }} / 需 {{ '%g' % g.required }} 小時</div>
+  </div>
+  {% endfor %}
+</div>
+<p class="mute">已取得 = 既有時數 + 已簽到的院內課 + 審核通過的院外研習。報名但未簽到不計入。</p>
+
+<h2>我的報名</h2>
+<div class="wrap"><table>
+  <tr><th>代碼</th><th>課程</th><th>類別</th><th>日期</th><th>時段</th><th>狀態</th><th></th></tr>
+  {% for c in mine %}
+  <tr>
+    <td>{{ c.id }}</td><td>{{ c.title }}</td><td>{{ c.category }}</td><td>{{ c.date }}</td><td>{{ c.start }}–{{ c.end }}</td>
+    <td>{% if c.checked_in_at %}<span class="ok">已簽到</span>{% else %}待上課{% endif %}</td>
+    <td>{% if not c.checked_in_at %}
+      <form class="inline" method="post" action="{{ url_for('cancel', course_id=c.id) }}"><button class="ghost">取消</button></form>
+    {% endif %}</td>
+  </tr>
+  {% else %}<tr><td colspan="7" class="mute">尚未報名任何課程</td></tr>{% endfor %}
+</table></div>
+
+<h2>我的院外申報</h2>
+<div class="wrap"><table>
+  <tr><th>代碼</th><th>研習</th><th>類別</th><th>日期</th><th class="num">時數</th><th>狀態</th></tr>
+  {% for x in claims %}
+  <tr><td>{{ x.id }}</td><td>{{ x.title }}</td><td>{{ x.category }}</td><td>{{ x.date }}</td>
+      <td class="num">{{ '%g' % x.hours }}</td>
+      <td class="{{ 'ok' if x.status == '通過' else 'bad' if x.status == '退件' }}">{{ x.status }}</td></tr>
+  {% else %}<tr><td colspan="6" class="mute">沒有院外申報</td></tr>{% endfor %}
+</table></div>
+{% endblock %}

@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# 執行期資料庫（由 python app.py init 產生，含報名／審核紀錄）
+*.db
+*.db-wal
+*.db-shm
+
+# 匯出檔
+*.csv
+
+# 本機設定
+.env
+.claude/settings.local.json

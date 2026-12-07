@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}達標儀表板{% endblock %}
+{% block body %}
+<h1>各單位必修達標</h1>
+{% set head = units | sum(attribute='head') %}
+{% set met = units | sum(attribute='met_all') %}
+<div class="cards">
+  <div class="card"><div class="mute">全院必修全數達標</div><div class="big">{{ met }} / {{ head }}</div>
+    <div class="meter"><span style="width: {{ (met / head * 100) if head else 0 }}%"></span></div></div>
+  <div class="card"><div class="mute">未達標人數</div><div class="big bad">{{ head - met }}</div>
+    <a href="{{ url_for('export_unmet') }}">匯出未達標名單（CSV）</a></div>
+</div>
+<div class="wrap"><table>
+  <tr><th>單位</th><th class="num">人數</th>
+    {% for c in cats %}<th class="num">{{ c }}<br><span class="mute">需 {{ '%g' % reqs[c] }} 小時</span></th>{% endfor %}
+    <th class="num">全數達標</th><th>達標率</th></tr>
+  {% for u in units %}
+  {% set rate = (u.met_all / u.head * 100) if u.head else 0 %}
+  <tr>
+    <td>{{ u.unit }}</td><td class="num">{{ u.head }}</td>
+    {% for c in cats %}<td class="num">{{ per_cat.get((u.unit, c), 0) }}</td>{% endfor %}
+    <td class="num">{{ u.met_all }}</td>
+    <td><div class="meter" title="{{ '%.0f' % rate }}%"><span style="width: {{ rate }}%"></span></div> {{ '%.0f' % rate }}%</td>
+  </tr>
+  {% endfor %}
+</table></div>
+<p class="mute">各類別欄位為該單位已達標人數。已取得 = 既有時數 + 已簽到院內課 + 通過的院外申報。</p>
+{% endblock %}

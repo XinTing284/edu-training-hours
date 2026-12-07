@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}{% endblock %}｜教育訓練學分</title>
+<style>
+  :root { --ink:#1f2933; --mute:#616e7c; --line:#d9dee3; --bg:#f7f8f9; --brand:#0b6e69; --ok:#1b7f3b; --bad:#b42318; --warn:#9a6700; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.6 system-ui, "Microsoft JhengHei", "Noto Sans TC", sans-serif; color:var(--ink); background:var(--bg); }
+  header { background:#fff; border-bottom:1px solid var(--line); padding:.6rem 1rem; display:flex; flex-wrap:wrap; gap:.5rem 1.5rem; align-items:center; }
+  header strong { color:var(--brand); }
+  nav { display:flex; flex-wrap:wrap; gap:.25rem 1rem; flex:1; }
+  nav a { color:var(--ink); text-decoration:none; padding:.15rem 0; border-bottom:2px solid transparent; }
+  nav a.on { border-color:var(--brand); font-weight:600; }
+  nav .sep { color:var(--line); }
+  main { max-width:1100px; margin:1.25rem auto; padding:0 1rem; }
+  h1 { font-size:1.35rem; margin:.2rem 0 1rem; }
+  table { width:100%; border-collapse:collapse; background:#fff; border:1px solid var(--line); }
+  th, td { padding:.45rem .6rem; border-bottom:1px solid var(--line); text-align:left; vertical-align:top; }
+  th { background:#eef1f3; font-weight:600; white-space:nowrap; }
+  td.num, th.num { text-align:right; font-variant-numeric:tabular-nums; }
+  .wrap { overflow-x:auto; }
+  .flash { padding:.5rem .8rem; margin-bottom:1rem; border-radius:4px; border:1px solid; }
+  .flash.ok { color:var(--ok); border-color:currentColor; background:#ecf8ef; }
+  .flash.error { color:var(--bad); border-color:currentColor; background:#fdecea; }
+  .tag { display:inline-block; font-size:.8rem; padding:0 .4rem; border-radius:3px; background:#fff4d6; color:var(--warn); margin:0 .2rem .2rem 0; }
+  .ok { color:var(--ok); } .bad { color:var(--bad); } .mute { color:var(--mute); }
+  button, select, input { font:inherit; }
+  button { padding:.2rem .7rem; border:1px solid var(--brand); background:var(--brand); color:#fff; border-radius:4px; cursor:pointer; }
+  button.ghost { background:#fff; color:var(--brand); }
+  button:disabled { background:#c5ccd3; border-color:#c5ccd3; cursor:not-allowed; }
+  form.inline { display:inline; }
+  .bar { display:flex; flex-wrap:wrap; gap:.5rem 1rem; align-items:center; margin-bottom:1rem; }
+  .cards { display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:.75rem; margin-bottom:1.25rem; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:6px; padding:.75rem 1rem; }
+  .card .big { font-size:1.6rem; font-weight:700; }
+  .meter { height:8px; background:#e4e7eb; border-radius:4px; overflow:hidden; min-width:80px; }
+  .meter > span { display:block; height:100%; background:var(--brand); }
+</style>
+</head>
+<body>
+<header>
+  <strong>教育訓練學分</strong>
+  <nav>
+    {% set ep = request.endpoint %}
+    <a href="{{ url_for('courses') }}" class="{{ 'on' if ep == 'courses' }}">課程報名</a>
+    <a href="{{ url_for('me') }}" class="{{ 'on' if ep == 'me' }}">我的學分</a>
+    <span class="sep">｜承辦</span>
+    <a href="{{ url_for('checkin') }}" class="{{ 'on' if ep == 'checkin' }}">簽到</a>
+    <a href="{{ url_for('claims') }}" class="{{ 'on' if ep == 'claims' }}">院外審核</a>
+    <a href="{{ url_for('dashboard') }}" class="{{ 'on' if ep == 'dashboard' }}">達標儀表板</a>
+  </nav>
+  <form method="post" action="{{ url_for('whoami') }}" class="inline">
+    <label>目前身分
+      <select name="staff_id" onchange="this.form.submit()">
+        <option value="">（請選擇）</option>
+        {% for s in everyone %}
+        <option value="{{ s.id }}" {{ 'selected' if me and me.id == s.id }}>{{ s.id }} {{ s.name }}（{{ s.unit }}）</option>
+        {% endfor %}
+      </select>
+    </label>
+    <noscript><button>切換</button></noscript>
+  </form>
+</header>
+<main>
+  {% for cat, msg in get_flashed_messages(with_categories=true) %}
+  <div class="flash {{ cat }}" role="status">{{ msg }}</div>
+  {% endfor %}
+  {% block body %}{% endblock %}
+</main>
+</body>
+</html>
