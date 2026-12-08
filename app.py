@@ -13,7 +13,7 @@ import json
 import os
 import sqlite3
 import sys
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 from flask import Flask, Response, abort, flash, g, redirect, render_template, request, session, url_for
@@ -77,6 +77,11 @@ def now() -> str:
     return datetime.now().isoformat(timespec="seconds")
 
 
+def today() -> str:
+    """YYYY-MM-DD，與 course.date 同格式可直接字串比較；測試會 patch 這個函式。"""
+    return date.today().isoformat()
+
+
 def minutes(hhmm: str) -> int:
     h, m = hhmm.split(":")
     return int(h) * 60 + int(m)
@@ -128,6 +133,8 @@ def enroll(conn: sqlite3.Connection, staff_id: str, course_id: str) -> None:
         c = conn.execute("SELECT * FROM course WHERE id = ?", (course_id,)).fetchone()
         if c is None:
             raise EnrollError("查無此課程")
+        if c["date"] < today():
+            raise EnrollError("課程已結束，不可報名")
         if conn.execute("SELECT 1 FROM enrollment WHERE staff_id=? AND course_id=?",
                         (staff_id, course_id)).fetchone():
             raise EnrollError("已報名過這堂課")

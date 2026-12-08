@@ -34,15 +34,16 @@ python -m unittest tests.test_us1_enroll.EnrollRulesTest.test_full_rejected  # �
 
 ## 工單進度
 
-- US-1 課程列表與報名 ✅：驗收條件寫在 `tests/test_us1_enroll.py` 的 docstring（AC1–AC5）。
+- US-1 課程列表與報名 ✅：驗收條件寫在 `tests/test_us1_enroll.py` 的 docstring（AC1–AC7）。
+  AC6 取消報名補測試；AC7 過期課程拒絕報名（`today()` 比對 `course.date`，測試用 `mock.patch` 固定日期）。
 
 ## 資料（`data/`，全部為虛構資料，UTF-8 JSON 陣列）
 
-| 檔案 | 筆數 | 主鍵 | 欄位 |
-|---|---|---|---|
-| `courses.json` | 20 | `id`（`K001`…） | `title`, `category`, `date`(YYYY-MM-DD), `start`/`end`(HH:MM), `capacity` |
-| `staff.json` | 40 | `id`（`U001`…`U040`） | `name`, `unit`, `done_hours`（物件：類別 → 已完成時數） |
-| `external_claims.json` | 24 | `id`（`X001`…） | `staff`(→ `staff.id`), `category`, `title`, `date`, `hours`, `cert_no`, `status` |
+| 檔案                   | 筆數 | 主鍵                  | 欄位                                                                             |
+| ---------------------- | ---- | --------------------- | -------------------------------------------------------------------------------- |
+| `courses.json`         | 20   | `id`（`K001`…）       | `title`, `category`, `date`(YYYY-MM-DD), `start`/`end`(HH:MM), `capacity`        |
+| `staff.json`           | 40   | `id`（`U001`…`U040`） | `name`, `unit`, `done_hours`（物件：類別 → 已完成時數）                          |
+| `external_claims.json` | 24   | `id`（`X001`…）       | `staff`(→ `staff.id`), `category`, `title`, `date`, `hours`, `cert_no`, `status` |
 
 - **類別字串是跨檔 join key**，格式 `必修-XX` / `選修-XX`：
   必修 = `必修-病安`、`必修-感控`、`必修-法規`；選修 = `選修-臨床`、`選修-資訊`。
