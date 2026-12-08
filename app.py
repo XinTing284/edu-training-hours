@@ -27,8 +27,8 @@ DEFAULT_DATA = ROOT / "data"
 
 # 每類必修要求時數。資料未提供，先假設 4 小時；init 後可直接改 requirement 表。
 DEFAULT_REQUIREMENTS = {"必修-病安": 4, "必修-感控": 4, "必修-法規": 4}
-# 院外申報審核提示門檻（只提示，不擋）
-CLAIM_PERIOD_START = "2026-01-01"
+# 院外申報核准門檻（README US-4：任一命中即拒絕核准）
+CLAIM_YEAR = "2026"
 CLAIM_MAX_HOURS = 8
 # 承辦身分：身分下拉選單的特殊值，存在 session["staff_id"]（不是員工編號）
 ADMIN = "承辦"
@@ -162,7 +162,7 @@ def enroll(conn: sqlite3.Connection, staff_id: str, course_id: str) -> None:
 
 
 def claim_flags(conn: sqlite3.Connection) -> dict[str, list[str]]:
-    """院外申報的審核提示：查無員工、證書號重複、日期過早、時數異常。"""
+    """院外申報不可核准的原因：查無員工、證書號重複、日期非認列年度、時數超過上限。空 list = 可核准。"""
     flags: dict[str, list[str]] = {}
     dup = {r[0] for r in conn.execute("SELECT cert_no FROM claim GROUP BY cert_no HAVING COUNT(*) > 1")}
     rows = conn.execute("SELECT c.*, s.id AS known FROM claim c LEFT JOIN staff s ON s.id = c.staff_id")
@@ -172,8 +172,8 @@ def claim_flags(conn: sqlite3.Connection) -> dict[str, list[str]]:
             f.append("查無此員工")
         if r["cert_no"] in dup:
             f.append("證書號重複")
-        if r["date"] < CLAIM_PERIOD_START:
-            f.append(f"日期早於 {CLAIM_PERIOD_START}")
+        if not r["date"].startswith(CLAIM_YEAR + "-"):
+            f.append(f"日期非 {CLAIM_YEAR} 年")
         if r["hours"] > CLAIM_MAX_HOURS:
             f.append(f"時數超過 {CLAIM_MAX_HOURS}")
         flags[r["id"]] = f
@@ -339,8 +339,8 @@ def create_app(db_path: Path = DEFAULT_DB, auto_init: bool = False) -> Flask:
         decision = request.form.get("decision")
         if decision not in ("通過", "退件", "待審"):
             abort(400, "decision 必須是 通過／退件／待審")
-        if decision == "通過" and "查無此員工" in claim_flags(db()).get(claim_id, []):
-            flash(f"{claim_id} 查無此員工，不能通過，只能退件", "error")
+        if decision == "通過" and (reasons := claim_flags(db()).get(claim_id)):
+            flash(f"{claim_id} 不能核准：{'、'.join(reasons)}", "error")
             return redirect(request.referrer or url_for("claims"))
         n = db().execute("UPDATE claim SET status=?, reviewed_at=? WHERE id=?",
                          (decision, None if decision == "待審" else now(), claim_id)).rowcount

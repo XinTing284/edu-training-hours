@@ -31,8 +31,9 @@ python -m unittest tests.test_us1_enroll.EnrollRulesTest.test_full_rejected  # �
   `require_me()` 只收同仁、`require_admin()` 只收承辦（否則 403）。目前只有簽到頁套 `require_admin()`；
   院外審核、儀表板、匯出尚未控管。
 - `requirement` 每類必修 4 小時是**假設值**（資料未提供），在 `DEFAULT_REQUIREMENTS`。
-- 院外審核的提示（查無員工、證書號重複、日期早於 `CLAIM_PERIOD_START`、時數 > `CLAIM_MAX_HOURS`）
-  只提示不擋；唯一硬性規則是「查無此員工」不能通過。
+- 院外審核（README US-4）：查無員工、證書號重複、日期非 `CLAIM_YEAR` 年、時數 > `CLAIM_MAX_HOURS`
+  任一命中就**拒絕核准**並顯示原因（`claim_flags` 是唯一規則來源）。證書號重複時**所有**同號申報都擋。
+- 規格衝突時以 `README.md`（PM 維護）為準。
 
 ## 工單進度
 
