@@ -13,13 +13,16 @@ import json
 import os
 import sqlite3
 import sys
+import threading
 from datetime import date, datetime
 from pathlib import Path
 
 from flask import Flask, Response, abort, flash, g, redirect, render_template, request, session, url_for
 
 ROOT = Path(__file__).parent
-DEFAULT_DB = ROOT / "training.db"
+ON_VERCEL = bool(os.environ.get("VERCEL"))
+# Vercel 只有 /tmp 可寫且不保留：每個執行個體第一次請求時從 data/ 重建（只適合展示，資料會重置）
+DEFAULT_DB = Path(os.environ.get("TRAINING_DB") or ("/tmp/training.db" if ON_VERCEL else ROOT / "training.db"))
 DEFAULT_DATA = ROOT / "data"
 
 # 每類必修要求時數。資料未提供，先假設 4 小時；init 後可直接改 requirement 表。
@@ -181,16 +184,30 @@ def unmet_rows(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     return conn.execute("SELECT * FROM gap WHERE gap > 0 ORDER BY unit, staff_id, category").fetchall()
 
 
-def create_app(db_path: Path = DEFAULT_DB) -> Flask:
+def create_app(db_path: Path = DEFAULT_DB, auto_init: bool = False) -> Flask:
+    """auto_init=True：資料庫不存在時自動從 data/ 建立（Vercel 用）。"""
     app = Flask(__name__)
-    app.secret_key = os.environ.get("TRAINING_SECRET_KEY") or os.urandom(24)
+    secret = os.environ.get("TRAINING_SECRET_KEY")
+    if not secret and ON_VERCEL:
+        log("config_warning", detail="TRAINING_SECRET_KEY 未設定：多個執行個體間登入身分會失效")
+    app.secret_key = secret or os.urandom(24)
     app.config["DB_PATH"] = db_path
+    init_lock = threading.Lock()
+
+    def ensure_db(path: Path) -> None:
+        if not auto_init:
+            if not path.exists():
+                abort(500, "資料庫不存在，請先執行 python app.py init")
+            return
+        with init_lock:  # 同一執行個體的並行請求不能看到建到一半的資料庫
+            if not path.exists():
+                init_db(path, DEFAULT_DATA)
 
     def db() -> sqlite3.Connection:
         if "db" not in g:
-            if not Path(app.config["DB_PATH"]).exists():
-                abort(500, "資料庫不存在，請先執行 python app.py init")
-            g.db = connect(app.config["DB_PATH"])
+            path = Path(app.config["DB_PATH"])
+            ensure_db(path)
+            g.db = connect(path)
         return g.db
 
     @app.teardown_appcontext
@@ -363,6 +380,10 @@ def create_app(db_path: Path = DEFAULT_DB) -> Flask:
                         headers={"Content-Disposition": "attachment; filename=unmet.csv"})
 
     return app
+
+
+# Vercel 的 Flask 入口：在 app.py 找模組層級的 `app`。本機 `python app.py run` 不使用這個實例。
+app = create_app(DEFAULT_DB, auto_init=ON_VERCEL)
 
 
 def main(argv: list[str] | None = None) -> None:
