@@ -14,3 +14,6 @@ __pycache__/
 # 本機設定
 .env
 .claude/settings.local.json
+
+# PM 工單對話紀錄（含人名，不進版控）
+工單紀錄.md
