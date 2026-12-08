@@ -27,6 +27,8 @@ DEFAULT_REQUIREMENTS = {"必修-病安": 4, "必修-感控": 4, "必修-法規":
 # 院外申報審核提示門檻（只提示，不擋）
 CLAIM_PERIOD_START = "2026-01-01"
 CLAIM_MAX_HOURS = 8
+# 承辦身分：身分下拉選單的特殊值，存在 session["staff_id"]（不是員工編號）
+ADMIN = "承辦"
 
 SCHEMA = """
 CREATE TABLE staff (id TEXT PRIMARY KEY, name TEXT NOT NULL, unit TEXT NOT NULL);
@@ -201,19 +203,23 @@ def create_app(db_path: Path = DEFAULT_DB) -> Flask:
         sid = session.get("staff_id")
         me = db().execute("SELECT * FROM staff WHERE id=?", (sid,)).fetchone() if sid else None
         everyone = db().execute("SELECT id, name, unit FROM staff ORDER BY id").fetchall()
-        return {"me": me, "everyone": everyone}
+        return {"me": me, "everyone": everyone, "ADMIN": ADMIN, "is_admin": sid == ADMIN}
 
     def require_me() -> str:
         sid = session.get("staff_id")
-        if not sid:
+        if not sid or sid == ADMIN:
             flash("請先在右上角選擇您的身分", "error")
             abort(redirect(url_for("courses")))
         return sid
 
+    def require_admin() -> None:
+        if session.get("staff_id") != ADMIN:
+            abort(403, "僅限承辦身分，請在右上角切換為「承辦」")
+
     @app.post("/whoami")
     def whoami():
         sid = request.form.get("staff_id") or None
-        if sid and not db().execute("SELECT 1 FROM staff WHERE id=?", (sid,)).fetchone():
+        if sid and sid != ADMIN and not db().execute("SELECT 1 FROM staff WHERE id=?", (sid,)).fetchone():
             abort(400, "查無此員工")
         session["staff_id"] = sid
         return redirect(request.referrer or url_for("courses"))
@@ -268,6 +274,7 @@ def create_app(db_path: Path = DEFAULT_DB) -> Flask:
     # ---------- 承辦端 ----------
     @app.get("/admin/checkin")
     def checkin():
+        require_admin()
         course_list = db().execute("""SELECT c.*, COUNT(e.staff_id) AS taken,
                                              COUNT(e.checked_in_at) AS arrived
                                         FROM course c LEFT JOIN enrollment e ON e.course_id=c.id
@@ -276,16 +283,31 @@ def create_app(db_path: Path = DEFAULT_DB) -> Flask:
         roster = db().execute("""SELECT s.id, s.name, s.unit, e.checked_in_at FROM enrollment e
                                    JOIN staff s ON s.id=e.staff_id WHERE e.course_id=? ORDER BY s.id""",
                               (cid,)).fetchall()
-        return render_template("checkin.html", course_list=course_list, cid=cid, roster=roster)
+        return render_template("checkin.html", course_list=course_list, cid=cid, roster=roster, today=today())
 
     @app.post("/admin/checkin/<course_id>/<staff_id>")
     def toggle_checkin(course_id, staff_id):
+        require_admin()
         undo = request.form.get("undo") == "1"
-        n = db().execute("UPDATE enrollment SET checked_in_at=? WHERE course_id=? AND staff_id=?",
-                         (None if undo else now(), course_id, staff_id)).rowcount
-        if not n:
-            abort(404)
-        log("checkin_undo" if undo else "checkin", staff=staff_id, course=course_id)
+        conn = db()
+        row = conn.execute("""SELECT c.date FROM enrollment e JOIN course c ON c.id=e.course_id
+                               WHERE e.course_id=? AND e.staff_id=?""", (course_id, staff_id)).fetchone()
+        if row is None:
+            flash(f"{staff_id} 未報名 {course_id}，不能簽到", "error")
+        elif undo:  # 撤銷不限日期，方便事後更正
+            conn.execute("UPDATE enrollment SET checked_in_at=NULL WHERE course_id=? AND staff_id=?",
+                         (course_id, staff_id))
+            log("checkin_undo", staff=staff_id, course=course_id)
+            flash(f"已撤銷 {staff_id} 的簽到", "ok")
+        elif row["date"] != today():
+            flash(f"僅限課程當天簽到（{course_id} 上課日 {row['date']}）", "error")
+        # 只更新尚未簽到的列：重複送出（含並行）都保留第一次時間
+        elif conn.execute("UPDATE enrollment SET checked_in_at=? WHERE course_id=? AND staff_id=? "
+                          "AND checked_in_at IS NULL", (now(), course_id, staff_id)).rowcount:
+            log("checkin", staff=staff_id, course=course_id)
+            flash(f"{staff_id} 簽到成功", "ok")
+        else:
+            flash(f"{staff_id} 已簽到過，不重複計時數", "error")
         return redirect(url_for("checkin", course=course_id))
 
     @app.get("/admin/claims")

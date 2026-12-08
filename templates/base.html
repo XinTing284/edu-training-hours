@@ -55,6 +55,7 @@
     <label>目前身分
       <select name="staff_id" onchange="this.form.submit()">
         <option value="">（請選擇）</option>
+        <option value="{{ ADMIN }}" {{ 'selected' if is_admin }}>{{ ADMIN }}</option>
         {% for s in everyone %}
         <option value="{{ s.id }}" {{ 'selected' if me and me.id == s.id }}>{{ s.id }} {{ s.name }}（{{ s.unit }}）</option>
         {% endfor %}

@@ -27,7 +27,9 @@ python -m unittest tests.test_us1_enroll.EnrollRulesTest.test_full_rejected  # �
 - **報名一致性**：`enroll()` 用 `BEGIN IMMEDIATE` 拿寫入鎖，再檢查重複 → 名額 → 時段衝突
   （同日且 `start < 新.end AND 新.start < end`，首尾相接不算），最後才寫入。不要拆成多個交易。
 - 連線用 autocommit（`isolation_level=None`），需要交易的地方自己 `BEGIN`。
-- 身分＝`session["staff_id"]`（右上角下拉選），**沒有登入驗證、承辦頁沒有權限控管**。
+- 身分＝`session["staff_id"]`（右上角下拉選），**沒有登入驗證**。值是員工編號或特殊值 `ADMIN`（「承辦」）。
+  `require_me()` 只收同仁、`require_admin()` 只收承辦（否則 403）。目前只有簽到頁套 `require_admin()`；
+  院外審核、儀表板、匯出尚未控管。
 - `requirement` 每類必修 4 小時是**假設值**（資料未提供），在 `DEFAULT_REQUIREMENTS`。
 - 院外審核的提示（查無員工、證書號重複、日期早於 `CLAIM_PERIOD_START`、時數 > `CLAIM_MAX_HOURS`）
   只提示不擋；唯一硬性規則是「查無此員工」不能通過。
@@ -36,6 +38,9 @@ python -m unittest tests.test_us1_enroll.EnrollRulesTest.test_full_rejected  # �
 
 - US-1 課程列表與報名 ✅：驗收條件寫在 `tests/test_us1_enroll.py` 的 docstring（AC1–AC7）。
   AC6 取消報名補測試；AC7 過期課程拒絕報名（`today()` 比對 `course.date`，測試用 `mock.patch` 固定日期）。
+- US-2 簽到 ✅：驗收條件在 `tests/test_us2_checkin.py` 的 docstring（AC1–AC8）。
+  `toggle_checkin` 依序檢查：未報名 → 撤銷（不限日期）→ 非課程當天 → 已簽到過；
+  簽到用 `... AND checked_in_at IS NULL` 的 UPDATE，重複／並行送出都保留第一次時間。
 
 ## 資料（`data/`，全部為虛構資料，UTF-8 JSON 陣列）
 
