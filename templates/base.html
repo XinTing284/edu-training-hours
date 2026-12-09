@@ -50,6 +50,7 @@
     <a href="{{ url_for('checkin') }}" class="{{ 'on' if ep == 'checkin' }}">簽到</a>
     <a href="{{ url_for('claims') }}" class="{{ 'on' if ep == 'claims' }}">院外審核</a>
     <a href="{{ url_for('dashboard') }}" class="{{ 'on' if ep == 'dashboard' }}">達標儀表板</a>
+    <a href="{{ url_for('audit') }}" class="{{ 'on' if ep == 'audit' }}">異動紀錄</a>
   </nav>
   <form method="post" action="{{ url_for('whoami') }}" class="inline">
     <label>目前身分

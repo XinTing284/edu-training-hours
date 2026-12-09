@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}異動紀錄{% endblock %}
+{% block body %}
+<h1>異動紀錄</h1>
+<p class="mute">簽到與院外審核動作，新到舊，最多 500 筆。對象：簽到為「課程/員工編號」，審核為申報代碼。</p>
+<div class="wrap"><table>
+  <tr><th>時間</th><th>身分</th><th>動作</th><th>對象</th></tr>
+  {% for r in rows %}
+  <tr><td>{{ r.ts }}</td><td>{{ r.actor }}</td><td>{{ r.action }}</td><td>{{ r.target }}</td></tr>
+  {% else %}<tr><td colspan="4" class="mute">尚無紀錄</td></tr>{% endfor %}
+</table></div>
+{% endblock %}

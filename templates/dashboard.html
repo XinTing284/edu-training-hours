@@ -18,11 +18,12 @@
   {% set rate = (u.met_all / u.head * 100) if u.head else 0 %}
   <tr>
     <td>{{ u.unit }}</td><td class="num">{{ u.head }}</td>
-    {% for c in cats %}<td class="num">{{ per_cat.get((u.unit, c), 0) }}</td>{% endfor %}
+    {% for c in cats %}{% set pc = per_cat.get((u.unit, c)) %}
+    <td class="num">{{ pc.met if pc else 0 }}<br><span class="{{ 'bad' if pc and pc.short else 'mute' }}">缺 {{ '%g' % (pc.short if pc else 0) }} 小時</span></td>{% endfor %}
     <td class="num">{{ u.met_all }}</td>
     <td><div class="meter" title="{{ '%.0f' % rate }}%"><span style="width: {{ rate }}%"></span></div> {{ '%.0f' % rate }}%</td>
   </tr>
   {% endfor %}
 </table></div>
-<p class="mute">各類別欄位為該單位已達標人數。已取得 = 既有時數 + 已簽到院內課 + 通過的院外申報。</p>
+<p class="mute">各類別欄位為該單位已達標人數，與全單位尚缺時數合計。已取得 = 既有時數 + 已簽到院內課 + 核准的院外申報。</p>
 {% endblock %}

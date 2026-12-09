@@ -20,19 +20,22 @@ python -m unittest tests.test_us1_enroll.EnrollRulesTest.test_full_rejected  # �
 
 ## 架構
 
-- `app.py` 單檔：`SCHEMA`（table + view）、`init_db`、領域函式 `enroll` / `claim_flags` / `unmet_rows`、
+- `app.py` 單檔：`SCHEMA`（table + view）、`init_db`、領域函式 `enroll` / `submit_claim` / `claim_flags` / `audited_write` / `unmet_rows`、
   `create_app()` 內的路由。`templates/` 是 Jinja 頁面，`base.html` 放共用 nav、身分切換、CSS。
-- **學分計算全在 SQL view**：`earned` = `base_hours` + 已簽到課程 + `status='通過'` 的申報；
+- **學分計算全在 SQL view**：`earned` = `base_hours` + 已簽到課程 + `status='核准'` 的申報，院內課與申報只算 2026 年度（view 內寫死 `'2026-%'`）；
   `gap` = `requirement` × staff 的缺口。頁面、儀表板、CSV 都讀 `gap`，改規則只改 view。
 - **報名一致性**：`enroll()` 用 `BEGIN IMMEDIATE` 拿寫入鎖，再檢查重複 → 名額 → 時段衝突
   （同日且 `start < 新.end AND 新.start < end`，首尾相接不算），最後才寫入。不要拆成多個交易。
 - 連線用 autocommit（`isolation_level=None`），需要交易的地方自己 `BEGIN`。
 - 身分＝`session["staff_id"]`（右上角下拉選），**沒有登入驗證**。值是員工編號或特殊值 `ADMIN`（「承辦」）。
-  `require_me()` 只收同仁、`require_admin()` 只收承辦（否則 403）。目前只有簽到頁套 `require_admin()`；
-  院外審核、儀表板、匯出尚未控管。
-- `requirement` 每類必修 4 小時是**假設值**（資料未提供），在 `DEFAULT_REQUIREMENTS`。
+  `require_me()` 只收同仁、`require_admin()` 只收承辦（否則 403）。所有 `/admin/*`（簽到、審核、儀表板、匯出、異動紀錄）都套 `require_admin()`。
+- 每類必修 4 小時（README US-3 已確認），在 `DEFAULT_REQUIREMENTS`。
+- 「今天」＝台灣時間：`today()`／`now()` 用固定 UTC+8 的 `TW`。院外申報狀態值是 `待審`／`核准`／`退回`。
 - 院外審核（README US-4）：查無員工、證書號重複、日期非 `CLAIM_YEAR` 年、時數 > `CLAIM_MAX_HOURS`
   任一命中就**拒絕核准**並顯示原因（`claim_flags` 是唯一規則來源）。證書號重複時**所有**同號申報都擋。
+- 異動紀錄（US-6）：`audit` 表（`ts`, `actor`, `action`, `target`）。簽到／審核的 UPDATE 一律走
+  `audited_write()`，與紀錄同一交易、只在真的改到資料時寫。**新增寫入動作要記錄就用它，不要直接 UPDATE。**
+  舊的 `training.db` 沒有 `audit` 表，要 `python app.py init --reset`。
 - 規格衝突時以 `README.md`（PM 維護）為準。
 
 ## 工單進度
@@ -42,6 +45,12 @@ python -m unittest tests.test_us1_enroll.EnrollRulesTest.test_full_rejected  # �
 - US-2 簽到 ✅：驗收條件在 `tests/test_us2_checkin.py` 的 docstring（AC1–AC8）。
   `toggle_checkin` 依序檢查：未報名 → 撤銷（不限日期）→ 非課程當天 → 已簽到過；
   簽到用 `... AND checked_in_at IS NULL` 的 UPDATE，重複／並行送出都保留第一次時間。
+- US-3 個人學分 ✅：驗收條件在 `tests/test_us3_credits.py` 的 docstring（AC1–AC8），用 `data/` 題目包建暫存 DB。
+  `/me` 顯示三類必修「還差 X 小時／已達標」（小數 1 位）與總完成時數（`earned` 全類別加總，含選修）。
+- US-4 院外申報與審核 ✅：`tests/test_us4_review.py`（AC1–AC5）。同仁在 `/me` 申報（`submit_claim` 只擋格式，
+  代碼接續 `X###`），四條業務規則在核准時由 `claim_flags` 擋。
+- US-5 單位達標儀表 ✅：`tests/test_us5_dashboard.py`（AC1–AC4）。每次載入直接讀 `gap` view，沒有快取。
+- US-6 匯出與異動紀錄 ✅：`tests/test_us6_export_audit.py`（AC1–AC5）。`/admin/audit` 顯示最近 500 筆。
 
 ## 資料（`data/`，全部為虛構資料，UTF-8 JSON 陣列）
 

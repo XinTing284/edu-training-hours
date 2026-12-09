@@ -3,7 +3,9 @@
 驗收條件：
   AC1 時數 > 8、日期非 2026、證明編號重複、同仁不存在 → 拒絕核准，flash 顯示原因，status 維持「待審」。
   AC2 無上述問題 → 可核准，核准後時數計入個人學分（gap view）。
-  AC3 有問題的申報仍可退件。
+  AC3 有問題的申報仍可退回。
+  AC4 同仁可在 /me 申報，新增一筆「待審」（代碼接續 X###）；送出時只擋格式，業務規則留到核准時擋。
+  AC5 審核頁與審核動作僅限承辦，其他身分 403。
 """
 import json
 import sys
@@ -52,7 +54,12 @@ class ReviewRulesTest(unittest.TestCase):
     def tearDown(self):
         self._tmp.cleanup()
 
+    def login(self, who):
+        with self.client.session_transaction() as s:
+            s["staff_id"] = who
+
     def review(self, cid, decision):
+        self.login(appmod.ADMIN)
         return self.client.post(f"/admin/claims/{cid}", data={"decision": decision}, follow_redirects=True)
 
     def status(self, cid):
@@ -67,15 +74,15 @@ class ReviewRulesTest(unittest.TestCase):
                  "D1": "證書號重複", "D2": "證書號重複", "NOBODY": "查無此員工"}
         for cid, reason in cases.items():
             with self.subTest(cid):
-                html = self.review(cid, "通過").get_data(as_text=True)
+                html = self.review(cid, "核准").get_data(as_text=True)
                 self.assertIn(f"{cid} 不能核准", html)
                 self.assertIn(reason, html)
                 self.assertEqual(self.status(cid), "待審")
 
     def test_approve_counts_toward_credit(self):
         for cid in ("OK", "H8"):
-            self.review(cid, "通過")
-            self.assertEqual(self.status(cid), "通過")
+            self.review(cid, "核准")
+            self.assertEqual(self.status(cid), "核准")
         conn = appmod.connect(self.db)
         try:
             earned = conn.execute("SELECT earned FROM gap WHERE staff_id='T01' AND category='必修-病安'").fetchone()[0]
@@ -84,8 +91,57 @@ class ReviewRulesTest(unittest.TestCase):
         self.assertEqual(earned, 11)
 
     def test_flagged_can_still_be_returned(self):
-        self.review("H9", "退件")
-        self.assertEqual(self.status("H9"), "退件")
+        self.review("H9", "退回")
+        self.assertEqual(self.status("H9"), "退回")
+
+
+    # ---------- AC4 同仁申報 ----------
+    def submit(self, **over):
+        form = {"category": "必修-感控", "title": "院外感控研習", "date": "2026-11-02",
+                "hours": "3", "cert_no": "CERT-NEW-1", **over}
+        self.login("T02")
+        return self.client.post("/me/claims", data=form, follow_redirects=True).get_data(as_text=True)
+
+    def test_submit_creates_pending_claim(self):
+        self.assertIn("已送出申報 X001", self.submit())
+        self.assertIn("已送出申報 X002", self.submit(cert_no="CERT-NEW-2"))
+        conn = appmod.connect(self.db)
+        try:
+            row = conn.execute("SELECT * FROM claim WHERE id='X001'").fetchone()
+        finally:
+            conn.close()
+        self.assertEqual((row["staff_id"], row["status"], row["hours"]), ("T02", "待審", 3))
+
+    def test_submit_rejects_bad_format(self):
+        bad = {"category": "必修-不存在", "title": " ", "date": "2026/11/02",
+               "hours": "abc", "cert_no": ""}
+        for field, value in bad.items():
+            with self.subTest(field):
+                self.assertIn("申報失敗", self.submit(**{field: value}))
+        for hours in ("0", "-1", "nan"):
+            with self.subTest(hours=hours):
+                self.assertIn("申報失敗", self.submit(hours=hours))
+
+    def test_submitted_rule_breaker_blocked_at_approval(self):
+        self.submit(hours="9")  # 送出不擋 → 核准時擋
+        self.assertIn("時數超過 8", self.review("X001", "核准").get_data(as_text=True))
+        self.assertEqual(self.status("X001"), "待審")
+
+    def test_admin_cannot_submit(self):
+        self.login(appmod.ADMIN)
+        self.client.post("/me/claims", data={"category": "必修-感控"})
+        conn = appmod.connect(self.db)
+        try:
+            self.assertIsNone(conn.execute("SELECT 1 FROM claim WHERE id='X001'").fetchone())
+        finally:
+            conn.close()
+
+    # ---------- AC5 權限 ----------
+    def test_review_requires_admin(self):
+        self.login("T01")
+        self.assertEqual(self.client.get("/admin/claims").status_code, 403)
+        self.assertEqual(self.client.post("/admin/claims/OK", data={"decision": "核准"}).status_code, 403)
+        self.assertEqual(self.status("OK"), "待審")
 
 
 if __name__ == "__main__":

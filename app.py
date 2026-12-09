@@ -14,7 +14,7 @@ import os
 import sqlite3
 import sys
 import threading
-from datetime import date, datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from flask import Flask, Response, abort, flash, g, redirect, render_template, request, session, url_for
@@ -25,13 +25,17 @@ ON_VERCEL = bool(os.environ.get("VERCEL"))
 DEFAULT_DB = Path(os.environ.get("TRAINING_DB") or ("/tmp/training.db" if ON_VERCEL else ROOT / "training.db"))
 DEFAULT_DATA = ROOT / "data"
 
-# 每類必修要求時數。資料未提供，先假設 4 小時；init 後可直接改 requirement 表。
+# 每類必修要求時數（README US-3 確認 4 小時）；init 後可直接改 requirement 表。
 DEFAULT_REQUIREMENTS = {"必修-病安": 4, "必修-感控": 4, "必修-法規": 4}
 # 院外申報核准門檻（README US-4：任一命中即拒絕核准）
 CLAIM_YEAR = "2026"
 CLAIM_MAX_HOURS = 8
 # 承辦身分：身分下拉選單的特殊值，存在 session["staff_id"]（不是員工編號）
 ADMIN = "承辦"
+# 院外申報可選類別（與 course.category、requirement 同一組 join key）
+CATEGORIES = ("必修-病安", "必修-感控", "必修-法規", "選修-臨床", "選修-資訊")
+# 「今天」一律用台灣時間；台灣沒有日光節約，固定 UTC+8 即可（Windows 不必裝 tzdata）
+TW = timezone(timedelta(hours=8), "Asia/Taipei")
 
 SCHEMA = """
 CREATE TABLE staff (id TEXT PRIMARY KEY, name TEXT NOT NULL, unit TEXT NOT NULL);
@@ -46,22 +50,26 @@ CREATE TABLE enrollment (
   staff_id TEXT NOT NULL REFERENCES staff(id), course_id TEXT NOT NULL REFERENCES course(id),
   created_at TEXT NOT NULL, checked_in_at TEXT,
   PRIMARY KEY (staff_id, course_id));
--- claim.staff_id 不加外鍵：來源資料有不存在的員工編號，要能匯入後由承辦退件
+-- claim.staff_id 不加外鍵：來源資料有不存在的員工編號，要能匯入後由承辦退回
 CREATE TABLE claim (
   id TEXT PRIMARY KEY, staff_id TEXT NOT NULL, category TEXT NOT NULL, title TEXT NOT NULL,
   date TEXT NOT NULL, hours REAL NOT NULL, cert_no TEXT NOT NULL,
-  status TEXT NOT NULL CHECK (status IN ('待審', '通過', '退件')), reviewed_at TEXT);
+  status TEXT NOT NULL CHECK (status IN ('待審', '核准', '退回')), reviewed_at TEXT);
 CREATE TABLE requirement (category TEXT PRIMARY KEY, hours REAL NOT NULL);
+-- 異動紀錄（README US-6）：簽到與審核動作；只記代碼，不記姓名
+CREATE TABLE audit (
+  id INTEGER PRIMARY KEY, ts TEXT NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL, target TEXT NOT NULL);
 
--- 每人每類已取得時數 = 既有時數 + 已簽到院內課 + 通過的院外申報
+-- 每人每類已取得時數 = 既有時數 + 已簽到院內課 + 核准的院外申報；只算 2026 年度（README 決策 12-08）
+-- 年度寫死 '2026-%'：SCHEMA 是靜態字串，換年度要同步改這裡和 CLAIM_YEAR
 CREATE VIEW earned AS
 SELECT staff_id, category, SUM(hours) AS hours FROM (
   SELECT staff_id, category, hours FROM base_hours
   UNION ALL
   SELECT e.staff_id, c.category, c.hours FROM enrollment e JOIN course c ON c.id = e.course_id
-   WHERE e.checked_in_at IS NOT NULL
+   WHERE e.checked_in_at IS NOT NULL AND c.date LIKE '2026-%'
   UNION ALL
-  SELECT staff_id, category, hours FROM claim WHERE status = '通過'
+  SELECT staff_id, category, hours FROM claim WHERE status = '核准' AND date LIKE '2026-%'
 ) GROUP BY staff_id, category;
 
 -- 每人每類必修缺口
@@ -79,12 +87,12 @@ def log(event: str, **fields) -> None:
 
 
 def now() -> str:
-    return datetime.now().isoformat(timespec="seconds")
+    return datetime.now(TW).isoformat(timespec="seconds")
 
 
 def today() -> str:
-    """YYYY-MM-DD，與 course.date 同格式可直接字串比較；測試會 patch 這個函式。"""
-    return date.today().isoformat()
+    """台灣時間的 YYYY-MM-DD，與 course.date 同格式可直接字串比較；測試會 patch 這個函式。"""
+    return datetime.now(TW).date().isoformat()
 
 
 def minutes(hhmm: str) -> int:
@@ -159,6 +167,61 @@ def enroll(conn: sqlite3.Connection, staff_id: str, course_id: str) -> None:
         conn.execute("ROLLBACK")
         raise
     log("enroll", staff=staff_id, course=course_id)
+
+
+def audited_write(conn: sqlite3.Connection, sql: str, params: tuple,
+                  actor: str, action: str, target: str) -> int:
+    """執行一個 UPDATE，有改到資料才寫異動紀錄；兩者同一交易，不會有動作沒紀錄。回傳影響列數。"""
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        n = conn.execute(sql, params).rowcount
+        if n:
+            conn.execute("INSERT INTO audit (ts, actor, action, target) VALUES (?,?,?,?)",
+                         (now(), actor, action, target))
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+    return n
+
+
+class ClaimError(Exception):
+    pass
+
+
+def submit_claim(conn: sqlite3.Connection, staff_id: str, form) -> str:
+    """同仁申報院外研習，狀態「待審」。這裡只擋格式；時數／年份／證書號規則在核准時由 claim_flags 擋。"""
+    category = (form.get("category") or "").strip()
+    title = (form.get("title") or "").strip()
+    day = (form.get("date") or "").strip()
+    cert_no = (form.get("cert_no") or "").strip()
+    if category not in CATEGORIES:
+        raise ClaimError("類別不正確")
+    if not title or not cert_no:
+        raise ClaimError("研習名稱與證明編號必填")
+    try:
+        if datetime.strptime(day, "%Y-%m-%d").date().isoformat() != day:
+            raise ValueError
+    except ValueError:
+        raise ClaimError("日期格式須為 YYYY-MM-DD") from None
+    try:
+        hours = float(form.get("hours") or "")
+    except ValueError:
+        raise ClaimError("時數須為數字") from None
+    if not 0 < hours < 1000:  # nan 也會在這裡被擋
+        raise ClaimError("時數須大於 0")
+    conn.execute("BEGIN IMMEDIATE")  # 取號與寫入同一把鎖，並行送出不會撞號
+    try:
+        last = conn.execute("SELECT MAX(CAST(SUBSTR(id, 2) AS INTEGER)) FROM claim WHERE id GLOB 'X[0-9]*'").fetchone()[0]
+        cid = f"X{(last or 0) + 1:03d}"
+        conn.execute("INSERT INTO claim (id, staff_id, category, title, date, hours, cert_no, status) "
+                     "VALUES (?,?,?,?,?,?,?, '待審')", (cid, staff_id, category, title, day, hours, cert_no))
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+    log("claim_submit", staff=staff_id, claim=cid)
+    return cid
 
 
 def claim_flags(conn: sqlite3.Connection) -> dict[str, list[str]]:
@@ -286,7 +349,18 @@ def create_app(db_path: Path = DEFAULT_DB, auto_init: bool = False) -> Flask:
         mine = db().execute("""SELECT c.*, e.checked_in_at FROM enrollment e JOIN course c ON c.id=e.course_id
                                 WHERE e.staff_id=? ORDER BY c.date, c.start""", (sid,)).fetchall()
         claims = db().execute("SELECT * FROM claim WHERE staff_id=? ORDER BY date", (sid,)).fetchall()
-        return render_template("me.html", gaps=gaps, mine=mine, claims=claims)
+        total = db().execute("SELECT COALESCE(SUM(hours), 0) FROM earned WHERE staff_id=?", (sid,)).fetchone()[0]
+        return render_template("me.html", gaps=gaps, mine=mine, claims=claims, total=total,
+                               categories=CATEGORIES)
+
+    @app.post("/me/claims")
+    def new_claim():
+        sid = require_me()
+        try:
+            flash(f"已送出申報 {submit_claim(db(), sid, request.form)}，待承辦審核", "ok")
+        except ClaimError as e:
+            flash(f"申報失敗：{e}", "error")
+        return redirect(url_for("me"))
 
     # ---------- 承辦端 ----------
     @app.get("/admin/checkin")
@@ -312,15 +386,17 @@ def create_app(db_path: Path = DEFAULT_DB, auto_init: bool = False) -> Flask:
         if row is None:
             flash(f"{staff_id} 未報名 {course_id}，不能簽到", "error")
         elif undo:  # 撤銷不限日期，方便事後更正
-            conn.execute("UPDATE enrollment SET checked_in_at=NULL WHERE course_id=? AND staff_id=?",
-                         (course_id, staff_id))
+            audited_write(conn, "UPDATE enrollment SET checked_in_at=NULL WHERE course_id=? AND staff_id=? "
+                          "AND checked_in_at IS NOT NULL", (course_id, staff_id),
+                          ADMIN, "撤銷簽到", f"{course_id}/{staff_id}")
             log("checkin_undo", staff=staff_id, course=course_id)
             flash(f"已撤銷 {staff_id} 的簽到", "ok")
         elif row["date"] != today():
             flash(f"僅限課程當天簽到（{course_id} 上課日 {row['date']}）", "error")
         # 只更新尚未簽到的列：重複送出（含並行）都保留第一次時間
-        elif conn.execute("UPDATE enrollment SET checked_in_at=? WHERE course_id=? AND staff_id=? "
-                          "AND checked_in_at IS NULL", (now(), course_id, staff_id)).rowcount:
+        elif audited_write(conn, "UPDATE enrollment SET checked_in_at=? WHERE course_id=? AND staff_id=? "
+                           "AND checked_in_at IS NULL", (now(), course_id, staff_id),
+                           ADMIN, "簽到", f"{course_id}/{staff_id}"):
             log("checkin", staff=staff_id, course=course_id)
             flash(f"{staff_id} 簽到成功", "ok")
         else:
@@ -329,6 +405,7 @@ def create_app(db_path: Path = DEFAULT_DB, auto_init: bool = False) -> Flask:
 
     @app.get("/admin/claims")
     def claims():
+        require_admin()
         status = request.args.get("status", "待審")
         rows = db().execute("""SELECT c.*, s.name, s.unit FROM claim c LEFT JOIN staff s ON s.id=c.staff_id
                                 WHERE (:st = '全部' OR c.status = :st) ORDER BY c.id""", {"st": status}).fetchall()
@@ -336,14 +413,16 @@ def create_app(db_path: Path = DEFAULT_DB, auto_init: bool = False) -> Flask:
 
     @app.post("/admin/claims/<claim_id>")
     def review(claim_id):
+        require_admin()
         decision = request.form.get("decision")
-        if decision not in ("通過", "退件", "待審"):
-            abort(400, "decision 必須是 通過／退件／待審")
-        if decision == "通過" and (reasons := claim_flags(db()).get(claim_id)):
+        if decision not in ("核准", "退回", "待審"):
+            abort(400, "decision 必須是 核准／退回／待審")
+        if decision == "核准" and (reasons := claim_flags(db()).get(claim_id)):
             flash(f"{claim_id} 不能核准：{'、'.join(reasons)}", "error")
             return redirect(request.referrer or url_for("claims"))
-        n = db().execute("UPDATE claim SET status=?, reviewed_at=? WHERE id=?",
-                         (decision, None if decision == "待審" else now(), claim_id)).rowcount
+        n = audited_write(db(), "UPDATE claim SET status=?, reviewed_at=? WHERE id=?",
+                          (decision, None if decision == "待審" else now(), claim_id),
+                          ADMIN, decision, claim_id)
         if not n:
             abort(404)
         log("claim_review", claim=claim_id, decision=decision)
@@ -352,19 +431,21 @@ def create_app(db_path: Path = DEFAULT_DB, auto_init: bool = False) -> Flask:
 
     @app.get("/admin/dashboard")
     def dashboard():
+        require_admin()
         conn = db()
         cats = [r[0] for r in conn.execute("SELECT category FROM requirement ORDER BY category")]
         units = conn.execute(
             """SELECT unit, COUNT(*) AS head,
                       SUM(id NOT IN (SELECT staff_id FROM gap WHERE gap > 0)) AS met_all
                  FROM staff GROUP BY unit ORDER BY unit""").fetchall()
-        per_cat = {(r["unit"], r["category"]): r["met"] for r in conn.execute(
-            "SELECT unit, category, SUM(gap = 0) AS met FROM gap GROUP BY unit, category")}
+        per_cat = {(r["unit"], r["category"]): r for r in conn.execute(
+            "SELECT unit, category, SUM(gap = 0) AS met, SUM(gap) AS short FROM gap GROUP BY unit, category")}
         reqs = dict(conn.execute("SELECT category, hours FROM requirement").fetchall())
         return render_template("dashboard.html", cats=cats, units=units, per_cat=per_cat, reqs=reqs)
 
     @app.get("/admin/export/unmet.csv")
     def export_unmet():
+        require_admin()
         conn = db()
         cats = [r[0] for r in conn.execute("SELECT category FROM requirement ORDER BY category")]
         people: dict[str, dict] = {}
@@ -378,6 +459,12 @@ def create_app(db_path: Path = DEFAULT_DB, auto_init: bool = False) -> Flask:
         log("export_unmet", rows=len(people))
         return Response("﻿" +buf.getvalue(), mimetype="text/csv",  # BOM 讓 Excel 正確顯示中文
                         headers={"Content-Disposition": "attachment; filename=unmet.csv"})
+
+    @app.get("/admin/audit")
+    def audit():
+        require_admin()
+        rows = db().execute("SELECT * FROM audit ORDER BY id DESC LIMIT 500").fetchall()
+        return render_template("audit.html", rows=rows)
 
     return app
 

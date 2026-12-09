@@ -5,10 +5,10 @@
 <form class="bar" method="get">
   <label>狀態
     <select name="status" onchange="this.form.submit()">
-      {% for s in ['待審', '通過', '退件', '全部'] %}<option {{ 'selected' if s == status }}>{{ s }}</option>{% endfor %}
+      {% for s in ['待審', '核准', '退回', '全部'] %}<option {{ 'selected' if s == status }}>{{ s }}</option>{% endfor %}
     </select>
   </label>
-  <span class="mute">有黃色標籤的申報不能核准，只能退件。</span>
+  <span class="mute">有黃色標籤的申報不能核准，只能退回。</span>
 </form>
 <div class="wrap"><table>
   <tr><th>代碼</th><th>申報人</th><th>研習</th><th>類別</th><th>日期</th><th class="num">時數</th><th>證書號</th><th>提示</th><th>狀態</th><th>審核</th></tr>
@@ -19,12 +19,12 @@
     <td>{{ x.title }}</td><td>{{ x.category }}</td><td>{{ x.date }}</td>
     <td class="num">{{ '%g' % x.hours }}</td><td>{{ x.cert_no }}</td>
     <td>{% for f in flags[x.id] %}<span class="tag">{{ f }}</span>{% endfor %}</td>
-    <td class="{{ 'ok' if x.status == '通過' else 'bad' if x.status == '退件' }}">{{ x.status }}</td>
+    <td class="{{ 'ok' if x.status == '核准' else 'bad' if x.status == '退回' }}">{{ x.status }}</td>
     <td style="white-space:nowrap">
       <form class="inline" method="post" action="{{ url_for('review', claim_id=x.id) }}">
         {% if x.status == '待審' %}
-          <button name="decision" value="通過" {{ 'disabled' if flags[x.id] }}>通過</button>
-          <button name="decision" value="退件" class="ghost">退件</button>
+          <button name="decision" value="核准" {{ 'disabled' if flags[x.id] }}>核准</button>
+          <button name="decision" value="退回" class="ghost">退回</button>
         {% else %}
           <button name="decision" value="待審" class="ghost">改回待審</button>
         {% endif %}
