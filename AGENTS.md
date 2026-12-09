@@ -31,8 +31,9 @@ python -m unittest tests.test_us1_enroll.EnrollRulesTest.test_full_rejected  # �
   `require_me()` 只收同仁、`require_admin()` 只收承辦（否則 403）。所有 `/admin/*`（簽到、審核、儀表板、匯出、異動紀錄）都套 `require_admin()`。
 - 每類必修 4 小時（README US-3 已確認），在 `DEFAULT_REQUIREMENTS`。
 - 「今天」＝台灣時間：`today()`／`now()` 用固定 UTC+8 的 `TW`。院外申報狀態值是 `待審`／`核准`／`退回`。
-- 院外審核（README US-4）：查無員工、證書號重複、日期非 `CLAIM_YEAR` 年、時數 > `CLAIM_MAX_HOURS`
-  任一命中就**拒絕核准**並顯示原因（`claim_flags` 是唯一規則來源）。證書號重複時**所有**同號申報都擋。
+- 院外審核（README US-4）：查無員工、證書號已被另一筆核准、日期非 `CLAIM_YEAR` 年、時數 > `CLAIM_MAX_HOURS`
+  任一命中就**拒絕核准**並顯示原因（`claim_flags` 是唯一規則來源）。證書號**先核准者勝**（PM 12-08，口頭確認，README 尚未記載）：
+  待審／退回不佔號；DB 唯一索引 `one_approved_cert` 保證同號最多一筆「核准」，`review` 接 `IntegrityError`。
 - 異動紀錄（US-6）：`audit` 表（`ts`, `actor`, `action`, `target`）。簽到／審核的 UPDATE 一律走
   `audited_write()`，與紀錄同一交易、只在真的改到資料時寫。**新增寫入動作要記錄就用它，不要直接 UPDATE。**
   舊的 `training.db` 沒有 `audit` 表，要 `python app.py init --reset`。

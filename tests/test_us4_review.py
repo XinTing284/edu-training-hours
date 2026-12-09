@@ -6,11 +6,14 @@
   AC3 有問題的申報仍可退回。
   AC4 同仁可在 /me 申報，新增一筆「待審」（代碼接續 X###）；送出時只擋格式，業務規則留到核准時擋。
   AC5 審核頁與審核動作僅限承辦，其他身分 403。
+  AC6 證書號先核准者勝：同號都待審時任一筆可核准；一筆核准後其他同號擋下並指出被誰核准；
+      佔號那筆退回或改回待審後號碼釋出。DB 唯一索引保證同號最多一筆核准。
 """
 import json
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -71,7 +74,7 @@ class ReviewRulesTest(unittest.TestCase):
 
     def test_rejected_with_reason(self):
         cases = {"H9": "時數超過 8", "Y25": "日期非 2026 年", "Y27": "日期非 2026 年",
-                 "D1": "證書號重複", "D2": "證書號重複", "NOBODY": "查無此員工"}
+                 "NOBODY": "查無此員工"}
         for cid, reason in cases.items():
             with self.subTest(cid):
                 html = self.review(cid, "核准").get_data(as_text=True)
@@ -94,6 +97,38 @@ class ReviewRulesTest(unittest.TestCase):
         self.review("H9", "退回")
         self.assertEqual(self.status("H9"), "退回")
 
+
+    # ---------- AC6 證書號先核准者勝 ----------
+    def test_duplicate_cert_first_approved_wins(self):
+        self.review("D2", "核准")                       # 同號都待審 → 誰先都可以
+        self.assertEqual(self.status("D2"), "核准")
+        html = self.review("D1", "核准").get_data(as_text=True)
+        self.assertIn("D1 不能核准", html)
+        self.assertIn("已被 D2 核准", html)
+        self.assertEqual(self.status("D1"), "待審")
+
+    def test_released_cert_can_be_approved(self):
+        for release in ("退回", "待審"):
+            with self.subTest(release):
+                self.review("D1", "待審")
+                self.review("D2", "核准")
+                self.review("D2", release)
+                self.review("D1", "核准")
+                self.assertEqual(self.status("D1"), "核准")
+
+    def test_db_blocks_second_approval_race(self):
+        """模擬檢查已通過、寫入前同號被搶先核准：DB 擋下，不 500、不留紀錄。"""
+        self.review("D1", "核准")
+        with mock.patch.object(appmod, "claim_flags", return_value={}):
+            r = self.review("D2", "核准")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("D2 不能核准", r.get_data(as_text=True))
+        self.assertEqual(self.status("D2"), "待審")
+        conn = appmod.connect(self.db)
+        try:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM audit WHERE target='D2'").fetchone()[0], 0)
+        finally:
+            conn.close()
 
     # ---------- AC4 同仁申報 ----------
     def submit(self, **over):

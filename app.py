@@ -55,6 +55,8 @@ CREATE TABLE claim (
   id TEXT PRIMARY KEY, staff_id TEXT NOT NULL, category TEXT NOT NULL, title TEXT NOT NULL,
   date TEXT NOT NULL, hours REAL NOT NULL, cert_no TEXT NOT NULL,
   status TEXT NOT NULL CHECK (status IN ('待審', '核准', '退回')), reviewed_at TEXT);
+-- 證書號先核准者勝（PM 12-08）：同號只能有一筆「核准」；由 DB 擋，兩位承辦同時核准也不會雙核准
+CREATE UNIQUE INDEX one_approved_cert ON claim(cert_no) WHERE status = '核准';
 CREATE TABLE requirement (category TEXT PRIMARY KEY, hours REAL NOT NULL);
 -- 異動紀錄（README US-6）：簽到與審核動作；只記代碼，不記姓名
 CREATE TABLE audit (
@@ -225,16 +227,16 @@ def submit_claim(conn: sqlite3.Connection, staff_id: str, form) -> str:
 
 
 def claim_flags(conn: sqlite3.Connection) -> dict[str, list[str]]:
-    """院外申報不可核准的原因：查無員工、證書號重複、日期非認列年度、時數超過上限。空 list = 可核准。"""
+    """院外申報不可核准的原因：查無員工、證書號已被另一筆核准、日期非認列年度、時數超過上限。空 list = 可核准。"""
     flags: dict[str, list[str]] = {}
-    dup = {r[0] for r in conn.execute("SELECT cert_no FROM claim GROUP BY cert_no HAVING COUNT(*) > 1")}
+    taken = dict(conn.execute("SELECT cert_no, id FROM claim WHERE status = '核准'").fetchall())
     rows = conn.execute("SELECT c.*, s.id AS known FROM claim c LEFT JOIN staff s ON s.id = c.staff_id")
     for r in rows:
         f = []
         if r["known"] is None:
             f.append("查無此員工")
-        if r["cert_no"] in dup:
-            f.append("證書號重複")
+        if taken.get(r["cert_no"], r["id"]) != r["id"]:
+            f.append(f"證書號重複（已被 {taken[r['cert_no']]} 核准）")
         if not r["date"].startswith(CLAIM_YEAR + "-"):
             f.append(f"日期非 {CLAIM_YEAR} 年")
         if r["hours"] > CLAIM_MAX_HOURS:
@@ -420,9 +422,13 @@ def create_app(db_path: Path = DEFAULT_DB, auto_init: bool = False) -> Flask:
         if decision == "核准" and (reasons := claim_flags(db()).get(claim_id)):
             flash(f"{claim_id} 不能核准：{'、'.join(reasons)}", "error")
             return redirect(request.referrer or url_for("claims"))
-        n = audited_write(db(), "UPDATE claim SET status=?, reviewed_at=? WHERE id=?",
-                          (decision, None if decision == "待審" else now(), claim_id),
-                          ADMIN, decision, claim_id)
+        try:
+            n = audited_write(db(), "UPDATE claim SET status=?, reviewed_at=? WHERE id=?",
+                              (decision, None if decision == "待審" else now(), claim_id),
+                              ADMIN, decision, claim_id)
+        except sqlite3.IntegrityError:  # 檢查後、寫入前被別人搶先核准同號
+            flash(f"{claim_id} 不能核准：證書號重複（同號已被核准）", "error")
+            return redirect(request.referrer or url_for("claims"))
         if not n:
             abort(404)
         log("claim_review", claim=claim_id, decision=decision)
