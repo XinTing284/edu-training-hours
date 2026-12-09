@@ -11,9 +11,13 @@
     <div class="mute">已取得 {{ '%.1f' % g.earned }} / 需 {{ '%.1f' % g.required }} 小時</div>
   </div>
   {% endfor %}
+  <div class="card">
+    <div class="mute">總完成時數</div>
+    <div class="big">{{ '%.1f' % total }} 小時</div>
+    <div class="mute">含選修，只計 2026 年度</div>
+  </div>
 </div>
-<p class="big">總完成時數 {{ '%.1f' % total }} 小時</p>
-<p class="mute">只計 2026 年度。已取得 = 既有時數 + 已簽到的院內課 + 核准的院外研習；總完成時數另含選修。報名但未簽到、待審、退回不計入。</p>
+<p class="note">只計 2026 年度。已取得 = 既有時數 + 已簽到的院內課 + 核准的院外研習；總完成時數另含選修。報名但未簽到、待審、退回不計入。</p>
 
 <h2>我的報名</h2>
 <div class="wrap"><table>
@@ -21,7 +25,7 @@
   {% for c in mine %}
   <tr>
     <td>{{ c.id }}</td><td>{{ c.title }}</td><td>{{ c.category }}</td><td>{{ c.date }}</td><td>{{ c.start }}–{{ c.end }}</td>
-    <td>{% if c.checked_in_at %}<span class="ok">已簽到</span>{% else %}待上課{% endif %}</td>
+    <td>{% if c.checked_in_at %}<span class="badge ok">已簽到</span>{% else %}<span class="badge">待上課</span>{% endif %}</td>
     <td>{% if not c.checked_in_at %}
       <form class="inline" method="post" action="{{ url_for('cancel', course_id=c.id) }}"><button class="ghost">取消</button></form>
     {% endif %}</td>
@@ -30,7 +34,7 @@
 </table></div>
 
 <h2>我的院外申報</h2>
-<form class="bar" method="post" action="{{ url_for('new_claim') }}">
+<form class="bar panel" method="post" action="{{ url_for('new_claim') }}">
   <label>類別 <select name="category" required>{% for c in categories %}<option>{{ c }}</option>{% endfor %}</select></label>
   <label>研習名稱 <input name="title" required maxlength="100"></label>
   <label>日期 <input type="date" name="date" required></label>
@@ -43,7 +47,7 @@
   {% for x in claims %}
   <tr><td>{{ x.id }}</td><td>{{ x.title }}</td><td>{{ x.category }}</td><td>{{ x.date }}</td>
       <td class="num">{{ '%g' % x.hours }}</td>
-      <td class="{{ 'ok' if x.status == '核准' else 'bad' if x.status == '退回' }}">{{ x.status }}</td></tr>
+      <td><span class="badge {{ 'ok' if x.status == '核准' else 'bad' if x.status == '退回' }}">{{ x.status }}</span></td></tr>
   {% else %}<tr><td colspan="6" class="mute">沒有院外申報</td></tr>{% endfor %}
 </table></div>
 {% endblock %}

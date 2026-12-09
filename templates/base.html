@@ -5,65 +5,136 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}{% endblock %}｜教育訓練學分</title>
 <style>
-  :root { --ink:#1f2933; --mute:#616e7c; --line:#d9dee3; --bg:#f7f8f9; --brand:#0b6e69; --ok:#1b7f3b; --bad:#b42318; --warn:#9a6700; }
+  /* 院內表單／帳冊風：白紙、細線、直角、無陰影；主色只標示目前位置與主要動作 */
+  :root {
+    --paper: #fff; --bg: #f6f6f4; --head: #f1f1ee;
+    --ink: #1c1f1e; --mute: #5d6461; --line: #dcdcd7; --rule: #9a9e9b;
+    --brand: #2f5f4f; --brand-ink: #224639;
+    --ok: #2d6a3e; --bad: #a8261b; --warn: #7a5600; --warn-line: #d9b76a; --warn-bg: #fbf5e6;
+    --r: 3px;
+    accent-color: var(--brand);
+  }
   * { box-sizing: border-box; }
-  body { margin:0; font:15px/1.6 system-ui, "Microsoft JhengHei", "Noto Sans TC", sans-serif; color:var(--ink); background:var(--bg); }
-  header { background:#fff; border-bottom:1px solid var(--line); padding:.6rem 1rem; display:flex; flex-wrap:wrap; gap:.5rem 1.5rem; align-items:center; }
-  header strong { color:var(--brand); }
-  nav { display:flex; flex-wrap:wrap; gap:.25rem 1rem; flex:1; }
-  nav a { color:var(--ink); text-decoration:none; padding:.15rem 0; border-bottom:2px solid transparent; }
-  nav a.on { border-color:var(--brand); font-weight:600; }
-  nav .sep { color:var(--line); }
-  main { max-width:1100px; margin:1.25rem auto; padding:0 1rem; }
-  h1 { font-size:1.35rem; margin:.2rem 0 1rem; }
-  table { width:100%; border-collapse:collapse; background:#fff; border:1px solid var(--line); }
-  th, td { padding:.45rem .6rem; border-bottom:1px solid var(--line); text-align:left; vertical-align:top; }
-  th { background:#eef1f3; font-weight:600; white-space:nowrap; }
-  td.num, th.num { text-align:right; font-variant-numeric:tabular-nums; }
-  .wrap { overflow-x:auto; }
-  .flash { padding:.5rem .8rem; margin-bottom:1rem; border-radius:4px; border:1px solid; }
-  .flash.ok { color:var(--ok); border-color:currentColor; background:#ecf8ef; }
-  .flash.error { color:var(--bad); border-color:currentColor; background:#fdecea; }
-  .tag { display:inline-block; font-size:.8rem; padding:0 .4rem; border-radius:3px; background:#fff4d6; color:var(--warn); margin:0 .2rem .2rem 0; }
-  .ok { color:var(--ok); } .bad { color:var(--bad); } .mute { color:var(--mute); }
-  button, select, input { font:inherit; }
-  button { padding:.2rem .7rem; border:1px solid var(--brand); background:var(--brand); color:#fff; border-radius:4px; cursor:pointer; }
-  button.ghost { background:#fff; color:var(--brand); }
-  button:disabled { background:#c5ccd3; border-color:#c5ccd3; cursor:not-allowed; }
-  form.inline { display:inline; }
-  .bar { display:flex; flex-wrap:wrap; gap:.5rem 1rem; align-items:center; margin-bottom:1rem; }
-  .cards { display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:.75rem; margin-bottom:1.25rem; }
-  .card { background:#fff; border:1px solid var(--line); border-radius:6px; padding:.75rem 1rem; }
-  .card .big { font-size:1.6rem; font-weight:700; }
-  .meter { height:8px; background:#e4e7eb; border-radius:4px; overflow:hidden; min-width:80px; }
-  .meter > span { display:block; height:100%; background:var(--brand); }
+  ::selection { background: #d5e2dc; color: var(--ink); }
+  body { margin: 0; font: 15px/1.6 system-ui, "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", sans-serif; color: var(--ink); background: var(--bg); }
+  a { color: var(--brand); text-underline-offset: 3px; }
+  a:hover { color: var(--brand-ink); }
+  :focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+
+  /* ---------- 頂欄 ---------- */
+  header { background: var(--paper); border-bottom: 1px solid var(--rule); }
+  .topbar { max-width: 1160px; margin: 0 auto; padding: 0 1.25rem; display: flex; flex-wrap: wrap; align-items: stretch; gap: 0 2rem; }
+  .brand { display: flex; align-items: center; font-weight: 700; color: var(--ink); text-decoration: none; white-space: nowrap; }
+  nav { display: flex; flex-wrap: wrap; align-items: stretch; gap: 0 1.25rem; flex: 1; }
+  nav a { display: flex; align-items: center; padding: .8rem 0 calc(.8rem - 2px); border-bottom: 2px solid transparent;
+          color: var(--mute); text-decoration: none; white-space: nowrap; }
+  nav a:hover { color: var(--ink); }
+  nav a.on { color: var(--ink); border-bottom-color: var(--brand); font-weight: 600; }
+  nav .group { display: flex; align-items: center; color: var(--mute); font-size: .8125rem; padding-left: 1.25rem; border-left: 1px solid var(--line); margin: .7rem 0; white-space: nowrap; }
+  .who { display: flex; align-items: center; font-size: .875rem; }
+  .who select { max-width: 16rem; }
+
+  /* ---------- 版面 ---------- */
+  main { max-width: 1160px; margin: 0 auto; padding: 1.5rem 1.25rem 4rem; }
+  h1 { font-size: 1.375rem; line-height: 1.35; font-weight: 700; margin: 0 0 1rem; }
+  h2 { font-size: 1.0625rem; font-weight: 700; margin: 2.25rem 0 .6rem; }
+  p { max-width: 72ch; }
+  .mute { color: var(--mute); }
+  .ok { color: var(--ok); } .bad { color: var(--bad); }
+  .note { font-size: .8125rem; color: var(--mute); margin: .6rem 0 0; }
+
+  /* ---------- 表格 ---------- */
+  .wrap { overflow-x: auto; background: var(--paper); border: 1px solid var(--line); }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  /* 代碼、日期、證書號不折行；表格放不下時由 .wrap 橫向捲動 */
+  th, td { padding: .55rem .8rem; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; white-space: nowrap; }
+  th { background: var(--head); border-bottom-color: var(--rule); color: var(--mute); font-size: .8125rem; font-weight: 600; }
+  td.text { white-space: normal; min-width: 8rem; }
+  tr:last-child > td { border-bottom: 0; }
+  tbody tr:hover > td, tr:hover > td { background: #fafaf7; }
+  td.num, th.num { text-align: right; }
+  td .mute, th .mute { font-size: .8125rem; font-weight: 400; }
+  td[colspan] { color: var(--mute); padding: 1.5rem .8rem; }
+
+  /* ---------- 表單控制 ---------- */
+  button, select, input { font: inherit; font-size: .875rem; }
+  select, input { height: 2rem; padding: 0 .5rem; color: var(--ink); background: var(--paper); border: 1px solid var(--rule); border-radius: var(--r); }
+  select:focus-visible, input:focus-visible { outline: 2px solid var(--brand); outline-offset: 0; border-color: var(--brand); }
+  button { height: 2rem; padding: 0 .85rem; border: 1px solid var(--brand); background: var(--brand); color: #fff; border-radius: var(--r); cursor: pointer; white-space: nowrap; }
+  button:hover { background: var(--brand-ink); border-color: var(--brand-ink); }
+  button.ghost { background: var(--paper); color: var(--ink); border-color: var(--rule); }
+  button.ghost:hover { background: var(--head); }
+  /* 表格內每列都有的動作改成外框按鈕，整頁不會被一排實心按鈕壓住 */
+  td button:not(.ghost):enabled { background: var(--paper); color: var(--brand); border-color: var(--brand); }
+  td button:not(.ghost):enabled:hover { background: var(--brand); color: #fff; }
+  button:disabled, button:disabled:hover { background: var(--head); border-color: var(--line); color: var(--mute); cursor: not-allowed; }
+  form.inline { display: inline-flex; align-items: center; gap: .5rem; }
+  label { display: inline-flex; align-items: center; gap: .4rem; font-size: .875rem; color: var(--mute); }
+  .bar { display: flex; flex-wrap: wrap; gap: .6rem 1rem; align-items: center; margin-bottom: .9rem; }
+  .bar .hint { font-size: .8125rem; }
+  .panel { background: var(--paper); border: 1px solid var(--line); padding: .8rem 1rem; }
+
+  /* ---------- 回饋與狀態 ---------- */
+  .flash { padding: .55rem .8rem; margin-bottom: 1rem; border: 1px solid; background: var(--paper); font-size: .9375rem; }
+  .flash.ok { color: var(--ok); }
+  .flash.error { color: var(--bad); }
+  .tag { display: inline-block; font-size: .75rem; padding: 0 .35rem; border: 1px solid var(--warn-line); background: var(--warn-bg); color: var(--warn); border-radius: 2px; margin: .1rem .25rem .1rem 0; white-space: nowrap; }
+  .badge { font-size: .875rem; color: var(--mute); white-space: nowrap; }
+  .badge.ok { color: var(--ok); font-weight: 600; }
+  .badge.bad { color: var(--bad); font-weight: 600; }
+
+  /* ---------- 學分摘要：一條共用格線的帳冊列，不是浮起來的卡片 ---------- */
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); background: var(--paper);
+           border: 1px solid var(--line); border-top: 2px solid var(--ink); margin-bottom: .6rem; }
+  .card { padding: .8rem 1rem .9rem; border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: .35rem; }
+  .card:last-child { border-right: 0; }
+  .card > .mute:first-child { font-size: .8125rem; font-weight: 600; }
+  .card .big { font-size: 1.375rem; line-height: 1.3; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .card > .mute:last-child { font-size: .8125rem; font-variant-numeric: tabular-nums; }
+  .meter { height: 4px; background: var(--line); overflow: hidden; min-width: 80px; }
+  .meter > span { display: block; height: 100%; background: var(--brand); }
+  td .meter { display: inline-block; width: 6rem; vertical-align: middle; margin-right: .5rem; }
+
+  @media (max-width: 720px) {
+    .topbar { padding: 0 1rem; gap: 0 1rem; }
+    .brand { padding: .6rem 0; }
+    .who { padding-bottom: .5rem; }
+    nav { order: 3; flex-basis: 100%; overflow-x: auto; flex-wrap: nowrap; border-top: 1px solid var(--line); }
+    main { padding: 1.25rem 1rem 3rem; }
+    .card { border-right: 0; border-bottom: 1px solid var(--line); }
+    .card:last-child { border-bottom: 0; }
+  }
 </style>
 </head>
 <body>
 <header>
-  <strong>教育訓練學分</strong>
-  <nav>
-    {% set ep = request.endpoint %}
-    <a href="{{ url_for('courses') }}" class="{{ 'on' if ep == 'courses' }}">課程報名</a>
-    <a href="{{ url_for('me') }}" class="{{ 'on' if ep == 'me' }}">我的學分</a>
-    <span class="sep">｜承辦</span>
-    <a href="{{ url_for('checkin') }}" class="{{ 'on' if ep == 'checkin' }}">簽到</a>
-    <a href="{{ url_for('claims') }}" class="{{ 'on' if ep == 'claims' }}">院外審核</a>
-    <a href="{{ url_for('dashboard') }}" class="{{ 'on' if ep == 'dashboard' }}">達標儀表板</a>
-    <a href="{{ url_for('audit') }}" class="{{ 'on' if ep == 'audit' }}">異動紀錄</a>
-  </nav>
-  <form method="post" action="{{ url_for('whoami') }}" class="inline">
-    <label>目前身分
-      <select name="staff_id" onchange="this.form.submit()">
-        <option value="">（請選擇）</option>
-        <option value="{{ ADMIN }}" {{ 'selected' if is_admin }}>{{ ADMIN }}</option>
-        {% for s in everyone %}
-        <option value="{{ s.id }}" {{ 'selected' if me and me.id == s.id }}>{{ s.id }} {{ s.name }}（{{ s.unit }}）</option>
-        {% endfor %}
-      </select>
-    </label>
-    <noscript><button>切換</button></noscript>
-  </form>
+  <div class="topbar">
+    <a class="brand" href="{{ url_for('courses') }}">
+      教育訓練學分
+    </a>
+    <nav aria-label="主選單">
+      {% set ep = request.endpoint %}
+      <a href="{{ url_for('courses') }}" class="{{ 'on' if ep == 'courses' }}" {{ 'aria-current=page' if ep == 'courses' }}>課程報名</a>
+      <a href="{{ url_for('me') }}" class="{{ 'on' if ep == 'me' }}" {{ 'aria-current=page' if ep == 'me' }}>我的學分</a>
+      <span class="group">承辦</span>
+      <a href="{{ url_for('checkin') }}" class="{{ 'on' if ep == 'checkin' }}" {{ 'aria-current=page' if ep == 'checkin' }}>簽到</a>
+      <a href="{{ url_for('claims') }}" class="{{ 'on' if ep == 'claims' }}" {{ 'aria-current=page' if ep == 'claims' }}>院外審核</a>
+      <a href="{{ url_for('dashboard') }}" class="{{ 'on' if ep == 'dashboard' }}" {{ 'aria-current=page' if ep == 'dashboard' }}>達標儀表板</a>
+      <a href="{{ url_for('audit') }}" class="{{ 'on' if ep == 'audit' }}" {{ 'aria-current=page' if ep == 'audit' }}>異動紀錄</a>
+    </nav>
+    <form method="post" action="{{ url_for('whoami') }}" class="inline who">
+      <label>目前身分
+        <select name="staff_id" onchange="this.form.submit()">
+          <option value="">（請選擇）</option>
+          <option value="{{ ADMIN }}" {{ 'selected' if is_admin }}>{{ ADMIN }}</option>
+          {% for s in everyone %}
+          <option value="{{ s.id }}" {{ 'selected' if me and me.id == s.id }}>{{ s.id }} {{ s.name }}（{{ s.unit }}）</option>
+          {% endfor %}
+        </select>
+      </label>
+      <noscript><button>切換</button></noscript>
+    </form>
+  </div>
 </header>
 <main>
   {% for cat, msg in get_flashed_messages(with_categories=true) %}

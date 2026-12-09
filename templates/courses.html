@@ -9,7 +9,7 @@
       {% for c in cats %}<option {{ 'selected' if c == cat }}>{{ c }}</option>{% endfor %}
     </select>
   </label>
-  {% if not me %}<span class="bad">請先在右上角選擇身分才能報名</span>{% endif %}
+  {% if not me %}<span class="bad hint">請先在右上角選擇身分才能報名</span>{% endif %}
 </form>
 <div class="wrap">
 <table>
@@ -23,7 +23,7 @@
     <td>
       {% if c.mine %}
         <form class="inline" method="post" action="{{ url_for('cancel', course_id=c.id) }}">
-          <span class="ok">已報名</span> <button class="ghost">取消</button>
+          <span class="badge ok">已報名</span> <button class="ghost">取消</button>
         </form>
       {% else %}
         <form class="inline" method="post" action="{{ url_for('do_enroll', course_id=c.id) }}">
